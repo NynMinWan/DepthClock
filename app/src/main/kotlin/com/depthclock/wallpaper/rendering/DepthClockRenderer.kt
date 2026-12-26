@@ -36,11 +36,25 @@ object DepthClockRenderer {
   private val typefaceCache = mutableMapOf<ClockFont, Typeface>()
   private var dateTypefaceCache: Typeface? = null
 
+  private var cachedCustomFontStamp: Long = -1L
+  private var cachedCustomTypeface: Typeface? = null
+
   // Cached rendered clock layer to avoid recomputing BlurMaskFilter every frame during drags
   private var cachedClockKey: String? = null
   private var cachedClockBitmap: Bitmap? = null
 
-  private fun getTypeface(context: Context?, font: ClockFont): Typeface {
+  private fun getTypeface(context: Context?, config: ClockConfig): Typeface {
+    if (config.useCustomFont && context != null) {
+      val fontFile = com.depthclock.wallpaper.data.WallpaperStorage.customFontFile(context)
+      if (fontFile.exists()) {
+        if (cachedCustomFontStamp != config.customFontStamp || cachedCustomTypeface == null) {
+          cachedCustomTypeface = runCatching { Typeface.createFromFile(fontFile) }.getOrNull()
+          cachedCustomFontStamp = config.customFontStamp
+        }
+        cachedCustomTypeface?.let { return it }
+      }
+    }
+    val font = config.clockFont
     typefaceCache[font]?.let { return it }
     val loaded = if (context != null) {
       loadFontRes(context, font)
@@ -209,6 +223,7 @@ object DepthClockRenderer {
       append(hourStr).append(':').append(minStr).append('|')
       append(config.clockStyle.name).append('|')
       append(config.clockFont.name).append('|')
+      append(config.useCustomFont).append(':').append(config.customFontStamp).append('|')
       append("%.3f".format(config.clockSizeFraction)).append('|')
       append("%.3f".format(config.clockScaleY)).append('|')
       append("%.3f".format(config.letterSpacing)).append('|')
@@ -253,8 +268,8 @@ object DepthClockRenderer {
     config: ClockConfig,
     frostedBackdrop: Bitmap?,
   ): Bitmap {
-    val typeface = getTypeface(context, config.clockFont)
-    val textSize = width * config.clockSizeFraction.coerceIn(0.16f, 0.52f)
+    val typeface = getTypeface(context, config)
+    val textSize = width * config.clockSizeFraction.coerceIn(0.16f, 0.56f)
     val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       this.typeface = typeface
       this.textSize = textSize
@@ -314,18 +329,20 @@ object DepthClockRenderer {
     val rawBounds = RectF()
     rawPath.computeBounds(rawBounds, true)
 
-    // Keep colon dots circular instead of overly squashed ovals when scaling tall
-    val scaleY = config.clockScaleY.coerceIn(0.85f, 2.25f)
+    // Keep colon dots circular; allow shrinking scaleY below 1.0 for naturally ultra-tall fonts (e.g. OPPO Big Clock)
+    val scaleY = config.clockScaleY.coerceIn(0.45f, 2.25f)
+    val maxTargetH = height * 0.72f
     val fitWidthScale = min(1f, (width * 0.90f) / max(1f, rawBounds.width()))
-    val finalScaleX = fitWidthScale
-    val finalScaleY = fitWidthScale * scaleY
+    val fitHeightScale = min(1f, maxTargetH / max(1f, rawBounds.height() * fitWidthScale * scaleY))
+    val finalScaleX = fitWidthScale * fitHeightScale
+    val finalScaleY = fitWidthScale * scaleY * fitHeightScale
 
     // Rebuild path with crisp circular colon dots AFTER vertical scaling!
     val scaledW = rawBounds.width() * finalScaleX
     val scaledH = rawBounds.height() * finalScaleY
     val pad = (width * 0.06f).toInt().coerceAtLeast(24)
-    val bmpW = (scaledW + pad * 2f).toInt().coerceAtLeast(16)
-    val bmpH = (scaledH + pad * 2f).toInt().coerceAtLeast(16)
+    val bmpW = (scaledW + pad * 2f).toInt().coerceIn(16, 2200)
+    val bmpH = (scaledH + pad * 2f).toInt().coerceIn(16, 2400)
 
     // Transform digits separately from colon so dots remain clean smooth circles
     val digitRawPath = Path()

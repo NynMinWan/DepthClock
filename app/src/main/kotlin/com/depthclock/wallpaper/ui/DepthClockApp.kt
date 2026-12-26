@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Layers
@@ -150,6 +151,14 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
   ) { uri ->
     if (uri != null) {
       viewModel.importPhoto(uri)
+    }
+  }
+
+  val fontPicker = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument(),
+  ) { uri ->
+    if (uri != null) {
+      viewModel.importCustomFont(uri)
     }
   }
 
@@ -321,6 +330,9 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
               onUpdate = viewModel::updateConfig,
               onToggleAutoColor = viewModel::toggleAutoPhotoColor,
               onSelectColor = viewModel::selectManualColor,
+              onPickCustomFont = {
+                fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/x-font-opentype", "*/*"))
+              },
               onResetPosition = viewModel::resetClockPosition,
             )
             EditorTab.DEPTH -> DepthControls(
@@ -721,6 +733,7 @@ private fun ClockControls(
   onUpdate: ((ClockConfig) -> ClockConfig) -> Unit,
   onToggleAutoColor: () -> Unit,
   onSelectColor: (Long) -> Unit,
+  onPickCustomFont: () -> Unit,
   onResetPosition: () -> Unit,
 ) {
   Column(
@@ -755,12 +768,25 @@ private fun ClockControls(
     ) {
       ClockFont.entries.forEach { font ->
         FilterChip(
-          selected = config.clockFont == font,
-          onClick = { onUpdate { it.copy(clockFont = font) } },
+          selected = !config.useCustomFont && config.clockFont == font,
+          onClick = { onUpdate { it.copy(useCustomFont = false, clockFont = font) } },
           label = { Text(font.label, fontSize = 12.sp) },
           colors = chipColors(),
         )
       }
+      FilterChip(
+        selected = config.useCustomFont,
+        onClick = onPickCustomFont,
+        leadingIcon = { Icon(Icons.Rounded.FontDownload, contentDescription = null, modifier = Modifier.size(15.dp)) },
+        label = {
+          Text(
+            if (config.useCustomFont && config.customFontName.isNotBlank()) config.customFontName else "Chọn .ttf",
+            fontSize = 12.sp,
+            maxLines = 1,
+          )
+        },
+        colors = chipColors(),
+      )
       FilterChip(
         selected = config.use24Hour,
         onClick = { onUpdate { it.copy(use24Hour = !it.use24Hour) } },
@@ -859,10 +885,10 @@ private fun ClockControls(
       onValueChange = { v -> onUpdate { it.copy(clockSizeFraction = v) } },
     )
     LabeledSlider(
-      label = "Chiều cao số (kiểu kính dài)",
+      label = "Chiều cao số",
       valueText = String.format("%.2fx", config.clockScaleY),
       value = config.clockScaleY,
-      range = 0.90f..2.20f,
+      range = 0.45f..2.20f,
       onValueChange = { v -> onUpdate { it.copy(clockScaleY = v) } },
     )
     LabeledSlider(

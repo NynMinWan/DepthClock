@@ -36,6 +36,7 @@ object WallpaperStorage {
 
   private const val ACTIVE_BG_FILE = "active_bg.jpg"
   private const val ACTIVE_MASK_FILE = "active_mask.png"
+  private const val CUSTOM_FONT_FILE = "custom_clock_font.ttf"
   private const val PRESETS_DIR = "presets"
 
   private val json = Json {
@@ -85,6 +86,43 @@ object WallpaperStorage {
     val sample = SampleSceneGenerator.create(1080, 2340)
     saveActiveLayers(context, sample.background, sample.foregroundMask, loadConfig(context), notifyWallpaper = false)
     return sample.background to sample.foregroundMask
+  }
+
+  fun customFontFile(context: Context): File = File(context.filesDir, CUSTOM_FONT_FILE)
+
+  fun importCustomFontFromUri(context: Context, uri: Uri): Pair<String, Long> {
+    val target = customFontFile(context)
+    val tmp = File(context.filesDir, "$CUSTOM_FONT_FILE.tmp")
+    context.contentResolver.openInputStream(uri)?.use { input ->
+      FileOutputStream(tmp).use { output -> input.copyTo(output) }
+    } ?: throw IllegalStateException("Không mở được file font đã chọn.")
+
+    if (tmp.length() < 1024L || tmp.length() > 15L * 1024L * 1024L) {
+      tmp.delete()
+      throw IllegalStateException("File font không hợp lệ (quá nhỏ hoặc > 15 MB).")
+    }
+
+    // Verify font is actually loadable by Android before replacing existing font
+    val valid = runCatching {
+      android.graphics.Typeface.createFromFile(tmp) != null
+    }.getOrDefault(false)
+    if (!valid) {
+      tmp.delete()
+      throw IllegalStateException("Android không đọc được định dạng font này (.ttf/.otf).")
+    }
+
+    if (!tmp.renameTo(target)) {
+      tmp.copyTo(target, overwrite = true)
+      tmp.delete()
+    }
+
+    val displayName = runCatching {
+      context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+      }
+    }.getOrNull()?.substringBeforeLast(".")?.take(22).orEmpty().ifBlank { "Font riêng" }
+
+    return displayName to System.currentTimeMillis()
   }
 
   fun broadcastReload(context: Context) {

@@ -394,6 +394,36 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  fun importCustomFont(uri: Uri) {
+    viewModelScope.launch {
+      val app = getApplication<Application>()
+      val result = runCatching {
+        withContext(Dispatchers.IO) {
+          WallpaperStorage.importCustomFontFromUri(app, uri)
+        }
+      }
+      result.onSuccess { (displayName, stamp) ->
+        _uiState.update { state ->
+          state.copy(
+            config = state.config.copy(
+              useCustomFont = true,
+              customFontName = displayName,
+              customFontStamp = stamp,
+              // Reset vertical stretch to native 1.0x so naturally tall fonts like OPPO Big Clock look crisp immediately
+              clockScaleY = 1.0f,
+            ),
+            renderRevision = state.renderRevision + 1,
+            statusMessage = "Đã nạp font \"$displayName\"!",
+          )
+        }
+      }.onFailure { err ->
+        _uiState.update {
+          it.copy(statusMessage = err.message ?: "Không đọc được file font.")
+        }
+      }
+    }
+  }
+
   fun importPhoto(uri: Uri) {
     viewModelScope.launch {
       _uiState.update { it.copy(isSegmenting = true, statusMessage = "Đang mở ảnh & tách chủ thể bằng AI...") }

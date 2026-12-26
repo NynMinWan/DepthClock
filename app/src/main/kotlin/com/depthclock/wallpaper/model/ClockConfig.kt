@@ -47,6 +47,9 @@ data class ClockConfig(
   val photoOffsetX: Float = 0.0f,
   val photoOffsetY: Float = 0.0f,
   val autoColorFromPhoto: Boolean = false,
+  val useCustomFont: Boolean = false,
+  val customFontName: String = "",
+  val customFontStamp: Long = 0L,
 )
 
 @Serializable
