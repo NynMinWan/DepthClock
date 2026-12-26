@@ -5,11 +5,13 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.net.Uri
+import android.os.Build
 import androidx.exifinterface.media.ExifInterface
 import com.depthclock.wallpaper.model.ClockConfig
 import com.depthclock.wallpaper.model.WallpaperPreset
@@ -170,49 +172,74 @@ object WallpaperStorage {
     targetWidth: Int = 1080,
     targetHeight: Int = 2340,
   ): Bitmap {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { stream ->
-      BitmapFactory.decodeStream(stream, null, bounds)
-    } ?: throw IllegalStateException("Không mở được ảnh đã chọn.")
-
-    var sampleSize = 1
-    while (
-      bounds.outWidth / sampleSize > targetWidth * 2 &&
-      bounds.outHeight / sampleSize > targetHeight * 2
-    ) {
-      sampleSize *= 2
-    }
-
-    val decodeOpts = BitmapFactory.Options().apply {
-      inSampleSize = sampleSize
-      inPreferredConfig = Bitmap.Config.ARGB_8888
-    }
-    val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
-      BitmapFactory.decodeStream(stream, null, decodeOpts)
-    } ?: throw IllegalStateException("Không đọc được dữ liệu ảnh.")
-
-    val rotation = runCatching {
-      context.contentResolver.openInputStream(uri)?.use { stream ->
-        when (ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-          ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-          ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-          ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-          else -> 0f
+    val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      val source = ImageDecoder.createSource(context.contentResolver, uri)
+      ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        decoder.isMutableRequired = true
+        val srcW = info.size.width
+        val srcH = info.size.height
+        if (srcW > 0 && srcH > 0) {
+          val maxW = targetWidth * 2
+          val maxH = targetHeight * 2
+          if (srcW > maxW || srcH > maxH) {
+            val scale = max(maxW.toFloat() / srcW, maxH.toFloat() / srcH).coerceAtMost(1f)
+            decoder.setTargetSize(
+              (srcW * scale).toInt().coerceAtLeast(1),
+              (srcH * scale).toInt().coerceAtLeast(1),
+            )
+          }
         }
-      } ?: 0f
-    }.getOrDefault(0f)
-
-    val oriented = if (rotation != 0f) {
-      val matrix = Matrix().apply { postRotate(rotation) }
-      val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
-      if (rotated !== raw) raw.recycle()
-      rotated
+      }
     } else {
-      raw
+      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      val openedBounds = context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, bounds)
+        true
+      } ?: false
+      if (!openedBounds || bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+        throw IllegalStateException("Không mở được ảnh đã chọn.")
+      }
+
+      var sampleSize = 1
+      while (
+        bounds.outWidth / sampleSize > targetWidth * 2 &&
+        bounds.outHeight / sampleSize > targetHeight * 2
+      ) {
+        sampleSize *= 2
+      }
+
+      val decodeOpts = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+      }
+      val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, decodeOpts)
+      } ?: throw IllegalStateException("Không đọc được dữ liệu ảnh.")
+
+      val rotation = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+          when (ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+          }
+        } ?: 0f
+      }.getOrDefault(0f)
+
+      if (rotation != 0f) {
+        val matrix = Matrix().apply { postRotate(rotation) }
+        val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+        if (rotated !== raw) raw.recycle()
+        rotated
+      } else {
+        raw
+      }
     }
 
-    val cropped = centerCropBitmap(oriented, targetWidth, targetHeight)
-    if (cropped !== oriented) oriented.recycle()
+    val cropped = centerCropBitmap(decoded, targetWidth, targetHeight)
+    if (cropped !== decoded) decoded.recycle()
     return cropped
   }
 
