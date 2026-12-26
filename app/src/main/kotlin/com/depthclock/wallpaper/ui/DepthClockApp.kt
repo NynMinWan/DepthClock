@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Style
@@ -208,15 +210,15 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
           state = state,
           dateTime = now,
           onMoveClock = viewModel::moveClockBy,
+          onTransformPhoto = viewModel::transformPhoto,
           onBrushStart = viewModel::startBrushStroke,
           onBrushMove = viewModel::paintBrushAt,
           onBrushEnd = viewModel::finishBrushStroke,
-          onToggleBrushShortcut = {
-            if (state.brushMode == BrushMode.MOVE_CLOCK) {
-              viewModel.selectTab(EditorTab.DEPTH)
-              viewModel.setBrushMode(BrushMode.KEEP_SUBJECT)
-            } else {
-              viewModel.setBrushMode(BrushMode.MOVE_CLOCK)
+          onCycleMode = {
+            when (state.brushMode) {
+              BrushMode.MOVE_CLOCK -> viewModel.setBrushMode(BrushMode.MOVE_PHOTO)
+              BrushMode.MOVE_PHOTO -> viewModel.setBrushMode(BrushMode.MOVE_CLOCK)
+              BrushMode.KEEP_SUBJECT, BrushMode.ERASE_SUBJECT -> viewModel.setBrushMode(BrushMode.MOVE_CLOCK)
             }
           },
         )
@@ -319,6 +321,7 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
               onRunSky = viewModel::runSkySegmentation,
               onSetBrushMode = viewModel::setBrushMode,
               onSetBrushSize = viewModel::setBrushSize,
+              onResetPhoto = viewModel::resetPhotoTransform,
               onToggleOverlay = viewModel::toggleMaskOverlay,
               onUndo = viewModel::undoMask,
               onClearMask = viewModel::clearMask,
@@ -439,10 +442,11 @@ private fun PreviewPhoneFrame(
   state: EditorUiState,
   dateTime: LocalDateTime,
   onMoveClock: (Float, Float) -> Unit,
+  onTransformPhoto: (Float, Float, Float) -> Unit,
   onBrushStart: () -> Unit,
   onBrushMove: (Float, Float) -> Unit,
   onBrushEnd: () -> Unit,
-  onToggleBrushShortcut: () -> Unit,
+  onCycleMode: () -> Unit,
 ) {
   val bg = state.backgroundBitmap ?: return
   val currentMode = state.brushMode
@@ -456,28 +460,36 @@ private fun PreviewPhoneFrame(
       .clip(RoundedCornerShape(30.dp))
       .border(2.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(30.dp))
       .pointerInput(currentMode) {
-        if (currentMode == BrushMode.MOVE_CLOCK) {
-          detectDragGestures { change, dragAmount ->
-            change.consume()
-            onMoveClock(dragAmount.x / size.width.toFloat(), dragAmount.y / size.height.toFloat())
-          }
-        } else {
-          detectDragGestures(
-            onDragStart = { offset ->
-              onBrushStart()
-              onBrushMove(offset.x / size.width.toFloat(), offset.y / size.height.toFloat())
-            },
-            onDrag = { change, _ ->
+        when (currentMode) {
+          BrushMode.MOVE_CLOCK -> {
+            detectDragGestures { change, dragAmount ->
               change.consume()
-              onBrushMove(change.position.x / size.width.toFloat(), change.position.y / size.height.toFloat())
-            },
-            onDragEnd = { onBrushEnd() },
-            onDragCancel = { onBrushEnd() },
-          )
+              onMoveClock(dragAmount.x / size.width.toFloat(), dragAmount.y / size.height.toFloat())
+            }
+          }
+          BrushMode.MOVE_PHOTO -> {
+            detectTransformGestures { _, pan, zoom, _ ->
+              onTransformPhoto(zoom, pan.x / size.width.toFloat(), pan.y / size.height.toFloat())
+            }
+          }
+          BrushMode.KEEP_SUBJECT, BrushMode.ERASE_SUBJECT -> {
+            detectDragGestures(
+              onDragStart = { offset ->
+                onBrushStart()
+                onBrushMove(offset.x / size.width.toFloat(), offset.y / size.height.toFloat())
+              },
+              onDrag = { change, _ ->
+                change.consume()
+                onBrushMove(change.position.x / size.width.toFloat(), change.position.y / size.height.toFloat())
+              },
+              onDragEnd = { onBrushEnd() },
+              onDragCancel = { onBrushEnd() },
+            )
+          }
         }
       }
       .pointerInput(currentMode) {
-        if (currentMode != BrushMode.MOVE_CLOCK) {
+        if (currentMode == BrushMode.KEEP_SUBJECT || currentMode == BrushMode.ERASE_SUBJECT) {
           detectTapGestures { offset ->
             onBrushStart()
             onBrushMove(offset.x / size.width.toFloat(), offset.y / size.height.toFloat())
@@ -538,18 +550,22 @@ private fun PreviewPhoneFrame(
       modifier = Modifier
         .align(Alignment.BottomEnd)
         .padding(10.dp)
-        .clickable { onToggleBrushShortcut() },
-      color = Color(0xB8090B10),
+        .clickable { onCycleMode() },
+      color = Color(0xCC090B10),
       shape = RoundedCornerShape(12.dp),
-      border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+      border = BorderStroke(1.dp, AccentIce.copy(alpha = 0.45f)),
     ) {
       Row(
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         Icon(
-          imageVector = if (currentMode == BrushMode.MOVE_CLOCK) Icons.Rounded.OpenWith else Icons.Rounded.Brush,
+          imageVector = when (currentMode) {
+            BrushMode.MOVE_CLOCK -> Icons.Rounded.OpenWith
+            BrushMode.MOVE_PHOTO -> Icons.Rounded.PanTool
+            BrushMode.KEEP_SUBJECT, BrushMode.ERASE_SUBJECT -> Icons.Rounded.Brush
+          },
           contentDescription = null,
           tint = AccentIce,
           modifier = Modifier.size(13.dp),
@@ -557,6 +573,7 @@ private fun PreviewPhoneFrame(
         Text(
           text = when (currentMode) {
             BrushMode.MOVE_CLOCK -> "Kéo giờ"
+            BrushMode.MOVE_PHOTO -> "Kéo ảnh"
             BrushMode.KEEP_SUBJECT -> "Cọ giữ"
             BrushMode.ERASE_SUBJECT -> "Cọ xóa"
           },
@@ -746,6 +763,7 @@ private fun DepthControls(
   onRunSky: () -> Unit,
   onSetBrushMode: (BrushMode) -> Unit,
   onSetBrushSize: (Float) -> Unit,
+  onResetPhoto: () -> Unit,
   onToggleOverlay: () -> Unit,
   onUndo: () -> Unit,
   onClearMask: () -> Unit,
@@ -792,7 +810,7 @@ private fun DepthControls(
       }
     }
 
-    // Manual brush row
+    // Photo transform + Manual brush row
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -800,6 +818,15 @@ private fun DepthControls(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
+      FilterChip(
+        selected = state.brushMode == BrushMode.MOVE_PHOTO,
+        onClick = {
+          onSetBrushMode(if (state.brushMode == BrushMode.MOVE_PHOTO) BrushMode.MOVE_CLOCK else BrushMode.MOVE_PHOTO)
+        },
+        leadingIcon = { Icon(Icons.Rounded.PanTool, null, Modifier.size(15.dp)) },
+        label = { Text("Kéo/Phóng ảnh", fontSize = 11.sp) },
+        colors = chipColors(),
+      )
       FilterChip(
         selected = state.brushMode == BrushMode.KEEP_SUBJECT,
         onClick = {
@@ -846,7 +873,28 @@ private fun DepthControls(
       }
     }
 
-    if (state.brushMode != BrushMode.MOVE_CLOCK) {
+    if (state.brushMode == BrushMode.MOVE_PHOTO) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Box(modifier = Modifier.weight(1f)) {
+          LabeledSlider(
+            label = "Phóng to ảnh (kéo 1 ngón hoặc chụm 2 ngón)",
+            valueText = String.format("%.2fx", config.photoScale),
+            value = config.photoScale,
+            range = 1.0f..3.0f,
+            onValueChange = { v -> onUpdate { it.copy(photoScale = v) } },
+          )
+        }
+        TextButton(onClick = onResetPhoto, contentPadding = PaddingValues(horizontal = 8.dp)) {
+          Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = AccentIce, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(3.dp))
+          Text("Gốc", color = AccentIce, fontSize = 12.sp)
+        }
+      }
+    } else if (state.brushMode == BrushMode.KEEP_SUBJECT || state.brushMode == BrushMode.ERASE_SUBJECT) {
       LabeledSlider(
         label = "Kích thước cọ tay",
         valueText = "${(state.brushSizeNorm * 100).toInt()}%",
@@ -855,6 +903,13 @@ private fun DepthControls(
         onValueChange = onSetBrushSize,
       )
     } else {
+      LabeledSlider(
+        label = "Phóng to ảnh (chạm nút Kéo ảnh để di chuyển)",
+        valueText = String.format("%.2fx", config.photoScale),
+        value = config.photoScale,
+        range = 1.0f..3.0f,
+        onValueChange = { v -> onUpdate { it.copy(photoScale = v) } },
+      )
       LabeledSlider(
         label = "Độ nhạy tách trời",
         valueText = "${(config.maskThreshold * 100).toInt()}%",

@@ -42,6 +42,9 @@ data class ClockConfig(
   val maskFeather: Int = 2,
   val invertMask: Boolean = false,
   val lastMaskSource: String = "SKY",
+  val photoScale: Float = 1.0f,
+  val photoOffsetX: Float = 0.0f,
+  val photoOffsetY: Float = 0.0f,
 )
 
 @Serializable

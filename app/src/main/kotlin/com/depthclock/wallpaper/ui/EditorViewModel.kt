@@ -31,6 +31,7 @@ import kotlin.math.min
 
 enum class BrushMode {
   MOVE_CLOCK,
+  MOVE_PHOTO,
   KEEP_SUBJECT,
   ERASE_SUBJECT,
 }
@@ -114,7 +115,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
   fun selectTab(tab: EditorTab) {
     _uiState.update { state ->
-      val nextBrush = if (tab != EditorTab.DEPTH && state.brushMode != BrushMode.MOVE_CLOCK) {
+      val nextBrush = if (tab != EditorTab.DEPTH && (state.brushMode == BrushMode.KEEP_SUBJECT || state.brushMode == BrushMode.ERASE_SUBJECT)) {
         BrushMode.MOVE_CLOCK
       } else {
         state.brushMode
@@ -128,7 +129,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     _uiState.update {
       it.copy(
         brushMode = mode,
-        showMaskOverlay = if (mode != BrushMode.MOVE_CLOCK) true else it.showMaskOverlay,
+        showMaskOverlay = if (mode == BrushMode.KEEP_SUBJECT || mode == BrushMode.ERASE_SUBJECT) true else false,
       )
     }
   }
@@ -303,7 +304,43 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun resetClockPosition() {
-    updateConfig { it.copy(clockXFraction = 0.50f, clockYFraction = 0.25f) }
+    updateConfig { it.copy(clockXFraction = 0.50f, clockYFraction = 0.305f) }
+  }
+
+  fun transformPhoto(zoomChange: Float, panXNorm: Float, panYNorm: Float) {
+    val bg = _uiState.value.backgroundBitmap
+    _uiState.update { state ->
+      val cfg = state.config
+      val nextScale = (cfg.photoScale * zoomChange).coerceIn(1.0f, 3.0f)
+      val aspectW = 1080f
+      val aspectH = 2340f
+      val maxNormX = if (bg != null) {
+        val base = max(aspectW / bg.width.toFloat(), aspectH / bg.height.toFloat())
+        val scaledW = bg.width * base * nextScale
+        max(0f, (scaledW - aspectW) * 0.5f / aspectW)
+      } else {
+        (nextScale - 1f) * 0.5f
+      }
+      val maxNormY = if (bg != null) {
+        val base = max(aspectW / bg.width.toFloat(), aspectH / bg.height.toFloat())
+        val scaledH = bg.height * base * nextScale
+        max(0f, (scaledH - aspectH) * 0.5f / aspectH)
+      } else {
+        (nextScale - 1f) * 0.5f
+      }
+      state.copy(
+        config = cfg.copy(
+          photoScale = nextScale,
+          photoOffsetX = (cfg.photoOffsetX + panXNorm).coerceIn(-maxNormX, maxNormX),
+          photoOffsetY = (cfg.photoOffsetY + panYNorm).coerceIn(-maxNormY, maxNormY),
+        ),
+        renderRevision = state.renderRevision + 1,
+      )
+    }
+  }
+
+  fun resetPhotoTransform() {
+    updateConfig { it.copy(photoScale = 1.0f, photoOffsetX = 0.0f, photoOffsetY = 0.0f) }
   }
 
   fun importPhoto(uri: Uri) {
@@ -350,6 +387,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
               depthEnabled = true,
               dateBehindSubject = false,
               lastMaskSource = layers.third,
+              photoScale = 1.0f,
+              photoOffsetX = 0.0f,
+              photoOffsetY = 0.0f,
             ),
             renderRevision = it.renderRevision + 1,
             statusMessage = derived.third,
@@ -449,7 +489,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
   fun startBrushStroke() {
     val mode = _uiState.value.brushMode
-    if (mode == BrushMode.MOVE_CLOCK) return
+    if (mode != BrushMode.KEEP_SUBJECT && mode != BrushMode.ERASE_SUBJECT) return
     pushUndoSnapshot()
     lastBrushX = null
     lastBrushY = null
@@ -460,11 +500,20 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     val mask = state.maskBitmap ?: return
     val bg = state.backgroundBitmap ?: return
     val mode = state.brushMode
-    if (mode == BrushMode.MOVE_CLOCK) return
+    if (mode != BrushMode.KEEP_SUBJECT && mode != BrushMode.ERASE_SUBJECT) return
 
-    val cx = normX.coerceIn(0f, 1f) * mask.width
-    val cy = normY.coerceIn(0f, 1f) * mask.height
-    val radius = state.brushSizeNorm * min(mask.width, mask.height) * 0.5f
+    val (bmpNormX, bmpNormY) = DepthClockRenderer.mapCanvasToBitmapNorm(
+      normX = normX,
+      normY = normY,
+      bitmapWidth = mask.width,
+      bitmapHeight = mask.height,
+      canvasAspectW = 1080f,
+      canvasAspectH = 2340f,
+      config = state.config,
+    )
+    val cx = bmpNormX * mask.width
+    val cy = bmpNormY * mask.height
+    val radius = (state.brushSizeNorm / state.config.photoScale.coerceIn(1f, 3f)) * min(mask.width, mask.height) * 0.5f
 
     val canvas = Canvas(mask)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

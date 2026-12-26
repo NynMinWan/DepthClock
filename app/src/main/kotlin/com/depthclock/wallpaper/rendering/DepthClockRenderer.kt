@@ -114,8 +114,8 @@ object DepthClockRenderer {
     val dest = RectF(0f, 0f, width.toFloat(), height.toFloat())
     val filterPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    // Layer 1: Background image (center-crop matched to canvas aspect)
-    drawCenterCrop(canvas, background, dest, filterPaint)
+    // Layer 1: Background image (with user pan/zoom transform)
+    drawPhotoLayer(canvas, background, dest, filterPaint, config)
 
     // Subtle soft atmospheric wash at top so Vietnamese lunar date reads ultra crisp on bright skies
     if (config.showDate) {
@@ -139,17 +139,17 @@ object DepthClockRenderer {
     // Layer 2b: Soft Liquid Glass Big Clock behind subject
     drawClock(canvas, context, width, height, config, dateTime, frostedBackdrop)
 
-    // Layer 3: Foreground subject cutout covering lower digits
+    // Layer 3: Foreground subject cutout locked 1:1 with background transform
     if (config.depthEnabled && foregroundCutout != null) {
-      drawCenterCrop(canvas, foregroundCutout, dest, filterPaint)
+      drawPhotoLayer(canvas, foregroundCutout, dest, filterPaint, config)
     }
 
-    // Layer 3b: Optional mask editing overlay
+    // Layer 3b: Optional mask editing overlay locked 1:1 with background transform
     if (showMaskOverlay && maskOverlay != null) {
       val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         colorFilter = PorterDuffColorFilter(Color.argb(128, 255, 72, 102), PorterDuff.Mode.SRC_IN)
       }
-      drawCenterCrop(canvas, maskOverlay, dest, tintPaint)
+      drawPhotoLayer(canvas, maskOverlay, dest, tintPaint, config)
     }
 
     // Layer 4: Date on top (default, matching reference screenshot)
@@ -490,15 +490,66 @@ object DepthClockRenderer {
     return output
   }
 
-  private fun drawCenterCrop(canvas: Canvas, bitmap: Bitmap, dest: RectF, paint: Paint) {
-    val scale = max(dest.width() / bitmap.width.toFloat(), dest.height() / bitmap.height.toFloat())
-    val scaledW = bitmap.width * scale
-    val scaledH = bitmap.height * scale
-    val dx = dest.left + (dest.width() - scaledW) * 0.5f
-    val dy = dest.top + (dest.height() - scaledH) * 0.5f
-    val matrix = Matrix().apply {
-      postScale(scale, scale)
+  /**
+   * Computes the photo-to-canvas Matrix including center-crop + user zoom & pan.
+   * Clamps translation so no empty black margins appear unless user zooms out past 1.0x.
+   */
+  fun computePhotoMatrix(
+    bitmapWidth: Int,
+    bitmapHeight: Int,
+    canvasWidth: Float,
+    canvasHeight: Float,
+    config: ClockConfig,
+  ): Matrix {
+    val userScale = config.photoScale.coerceIn(1.0f, 3.0f)
+    val baseScale = max(canvasWidth / bitmapWidth.toFloat(), canvasHeight / bitmapHeight.toFloat())
+    val totalScale = baseScale * userScale
+    val scaledW = bitmapWidth * totalScale
+    val scaledH = bitmapHeight * totalScale
+    val maxOffsetX = max(0f, (scaledW - canvasWidth) * 0.5f)
+    val maxOffsetY = max(0f, (scaledH - canvasHeight) * 0.5f)
+    val offsetX = (config.photoOffsetX * canvasWidth).coerceIn(-maxOffsetX, maxOffsetX)
+    val offsetY = (config.photoOffsetY * canvasHeight).coerceIn(-maxOffsetY, maxOffsetY)
+    val dx = (canvasWidth - scaledW) * 0.5f + offsetX
+    val dy = (canvasHeight - scaledH) * 0.5f + offsetY
+    return Matrix().apply {
+      postScale(totalScale, totalScale)
       postTranslate(dx, dy)
+    }
+  }
+
+  /**
+   * Maps a normalized canvas point (0..1, 0..1) back to normalized bitmap coordinates (0..1, 0..1),
+   * so manual brush painting stays pixel-accurate even when the photo is zoomed or panned!
+   */
+  fun mapCanvasToBitmapNorm(
+    normX: Float,
+    normY: Float,
+    bitmapWidth: Int,
+    bitmapHeight: Int,
+    canvasAspectW: Float,
+    canvasAspectH: Float,
+    config: ClockConfig,
+  ): Pair<Float, Float> {
+    val m = computePhotoMatrix(bitmapWidth, bitmapHeight, canvasAspectW, canvasAspectH, config)
+    val inv = Matrix()
+    if (!m.invert(inv)) return normX to normY
+    val pts = floatArrayOf(normX * canvasAspectW, normY * canvasAspectH)
+    inv.mapPoints(pts)
+    return (pts[0] / bitmapWidth.toFloat()).coerceIn(0f, 1f) to
+      (pts[1] / bitmapHeight.toFloat()).coerceIn(0f, 1f)
+  }
+
+  private fun drawPhotoLayer(
+    canvas: Canvas,
+    bitmap: Bitmap,
+    dest: RectF,
+    paint: Paint,
+    config: ClockConfig,
+  ) {
+    val matrix = computePhotoMatrix(bitmap.width, bitmap.height, dest.width(), dest.height(), config)
+    if (dest.left != 0f || dest.top != 0f) {
+      matrix.postTranslate(dest.left, dest.top)
     }
     canvas.drawBitmap(bitmap, matrix, paint)
   }
