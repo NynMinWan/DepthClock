@@ -121,7 +121,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -136,6 +139,7 @@ import com.depthclock.wallpaper.model.WallpaperPreset
 import com.depthclock.wallpaper.rendering.DepthClockRenderer
 import com.depthclock.wallpaper.service.DepthWallpaperService
 import com.depthclock.wallpaper.updater.AppUpdater
+import com.depthclock.wallpaper.updater.ReleaseNotesFormatter
 import com.depthclock.wallpaper.updater.UpdateInfo
 import com.depthclock.wallpaper.updater.UpdaterUtils
 import kotlinx.coroutines.delay
@@ -1599,12 +1603,45 @@ private fun UpdateDialog(
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (info.releaseNotes.isNotBlank()) {
-          Text(
-            text = info.releaseNotes,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-            modifier = Modifier.verticalScroll(rememberScrollState()),
-          )
+          val parsedLines = remember(info.releaseNotes) { ReleaseNotesFormatter.parse(info.releaseNotes) }
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            parsedLines.forEach { line ->
+              val annotated = buildAnnotatedString {
+                if (line.bulletPrefix.isNotEmpty()) {
+                  withStyle(SpanStyle(color = AccentIce, fontWeight = FontWeight.Bold)) {
+                    append(line.bulletPrefix)
+                  }
+                }
+                line.spans.forEach { span ->
+                  when {
+                    span.isCode -> withStyle(SpanStyle(color = AccentIce, fontWeight = FontWeight.Medium)) {
+                      append(span.text)
+                    }
+                    span.isBold -> withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
+                      append(span.text)
+                    }
+                    else -> withStyle(SpanStyle(color = Color(0xFFCBD5E1))) {
+                      append(span.text)
+                    }
+                  }
+                }
+              }
+              Text(
+                text = annotated,
+                fontSize = if (line.isHeading) 14.sp else 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(
+                  start = (line.indentLevel * 14).dp,
+                  top = if (line.isHeading) 2.dp else 0.dp,
+                ),
+              )
+            }
+          }
         } else {
           Text(
             text = "Bản cập nhật từ GitHub (${AppUpdater.GITHUB_OWNER}/${AppUpdater.GITHUB_REPO}).",

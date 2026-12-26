@@ -37,4 +37,25 @@ class UpdaterUtilsTest {
     assertNull(UpdaterUtils.extractSha256("md5:1234"))
     assertNull(UpdaterUtils.extractSha256(null))
   }
+
+  @Test
+  fun parsesMarkdownReleaseNotesWithoutRawSymbols() {
+    val md = """
+      ## DepthClock v1.8.1
+      - **Sửa lỗi**: hiển thị sạch sẽ `DepthClock`
+        - Chi tiết **nhấn mạnh**
+    """.trimIndent()
+    val lines = ReleaseNotesFormatter.parse(md)
+    assertEquals(3, lines.size)
+    assertTrue(lines[0].isHeading)
+    assertEquals("DepthClock v1.8.1", lines[0].spans.joinToString("") { it.text })
+    assertEquals("• ", lines[1].bulletPrefix)
+    val joined = lines[1].spans.joinToString("") { it.text }
+    assertFalse("Should not contain raw **", joined.contains("**"))
+    assertFalse("Should not contain raw backtick", joined.contains("`"))
+    assertTrue("Should mark Sửa lỗi bold", lines[1].spans.any { it.isBold && it.text == "Sửa lỗi" })
+    assertTrue("Should mark DepthClock code", lines[1].spans.any { it.isCode && it.text == "DepthClock" })
+    assertEquals("◦ ", lines[2].bulletPrefix)
+    assertEquals(1, lines[2].indentLevel)
+  }
 }
