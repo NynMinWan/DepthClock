@@ -20,10 +20,15 @@ import com.depthclock.wallpaper.R
 import com.depthclock.wallpaper.calendar.VietnameseLunarCalendar
 import com.depthclock.wallpaper.model.ClockConfig
 import com.depthclock.wallpaper.model.ClockFont
+import com.depthclock.wallpaper.model.ClockLayout
 import com.depthclock.wallpaper.model.ClockStyle
+import com.depthclock.wallpaper.model.DateLayout
 import java.time.LocalDateTime
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * Shared Canvas renderer used by both the Compose live preview and DepthWallpaperService.
@@ -180,7 +185,18 @@ object DepthClockRenderer {
     config: ClockConfig,
     dateTime: LocalDateTime,
   ) {
-    val text = VietnameseLunarCalendar.formatHeader(dateTime.toLocalDate(), config.showLunarDate)
+    val fullHeader = VietnameseLunarCalendar.formatHeader(dateTime.toLocalDate(), config.showLunarDate)
+    val lines = when (config.dateLayout) {
+      DateLayout.TWO_LINES -> {
+        if (config.showLunarDate && fullHeader.contains(" · ")) {
+          fullHeader.split(" · ", limit = 2)
+        } else {
+          listOf(fullHeader)
+        }
+      }
+      DateLayout.SINGLE_LINE, DateLayout.VERTICAL -> listOf(fullHeader)
+    }
+
     val baseSize = width * 0.044f * config.dateScale.coerceIn(0.7f, 1.5f)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       typeface = getDateTypeface(context)
@@ -190,14 +206,35 @@ object DepthClockRenderer {
       letterSpacing = 0.005f
       setShadowLayer(baseSize * 0.28f, 0f, baseSize * 0.05f, Color.argb(72, 10, 20, 32))
     }
-    val maxWidth = width * 0.92f
-    val measured = paint.measureText(text)
-    if (measured > maxWidth && measured > 0f) {
-      paint.textSize = baseSize * (maxWidth / measured)
+
+    val effectiveRotation = when {
+      config.dateLayout == DateLayout.VERTICAL && abs(config.dateRotationDeg) < 0.5f -> -90f
+      else -> config.dateRotationDeg
     }
-    val y = height * config.dateYFraction.coerceIn(0.025f, 0.88f) + paint.textSize * 0.85f
-    val x = width * config.dateXFraction.coerceIn(0.18f, 0.82f)
-    canvas.drawText(text, x, y, paint)
+
+    val maxWidth = if (abs(sin(Math.toRadians(effectiveRotation.toDouble()))) > 0.6) {
+      height * 0.78f
+    } else {
+      width * 0.92f
+    }
+    val maxMeasured = lines.maxOfOrNull { paint.measureText(it) } ?: 0f
+    if (maxMeasured > maxWidth && maxMeasured > 0f) {
+      paint.textSize = baseSize * (maxWidth / maxMeasured)
+    }
+
+    val centerX = width * config.dateXFraction.coerceIn(0.08f, 0.92f)
+    val centerY = height * config.dateYFraction.coerceIn(0.025f, 0.90f) + paint.textSize * 0.6f
+    val lineStep = paint.textSize * 1.24f
+
+    canvas.save()
+    if (abs(effectiveRotation) > 0.2f) {
+      canvas.rotate(effectiveRotation, centerX, centerY)
+    }
+    val startY = centerY - ((lines.size - 1) * lineStep * 0.5f) + paint.textSize * 0.34f
+    lines.forEachIndexed { idx, line ->
+      canvas.drawText(line, centerX, startY + idx * lineStep, paint)
+    }
+    canvas.restore()
   }
 
   private fun drawClock(
@@ -224,6 +261,8 @@ object DepthClockRenderer {
       append(config.clockStyle.name).append('|')
       append(config.clockFont.name).append('|')
       append(config.useCustomFont).append(':').append(config.customFontStamp).append('|')
+      append(config.clockLayout.name).append('|')
+      append("%.1f".format(config.clockRotationDeg)).append('|')
       append("%.3f".format(config.clockSizeFraction)).append('|')
       append("%.3f".format(config.clockScaleY)).append('|')
       append("%.3f".format(config.letterSpacing)).append('|')
@@ -252,8 +291,8 @@ object DepthClockRenderer {
     }
 
     // Draw cached clock centered around (clockXFraction, clockYFraction) so dragging is 60fps smooth!
-    val targetCenterX = width * config.clockXFraction.coerceIn(0.15f, 0.85f)
-    val targetCenterY = height * config.clockYFraction.coerceIn(0.08f, 0.82f)
+    val targetCenterX = width * config.clockXFraction.coerceIn(0.08f, 0.92f)
+    val targetCenterY = height * config.clockYFraction.coerceIn(0.08f, 0.90f)
     val left = targetCenterX - clockLayer.width * 0.5f
     val top = targetCenterY - clockLayer.height * 0.5f
     canvas.drawBitmap(clockLayer, left, top, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
@@ -276,105 +315,149 @@ object DepthClockRenderer {
       this.isSubpixelText = true
     }
 
-    // Per-font balanced kerning & colon sizing so digits look harmonious
-    val colonWidth = textSize * when (config.clockFont) {
-      ClockFont.CONDENSED, ClockFont.CLEAN_SANS -> 0.16f
-      else -> 0.18f
-    }
-    val colonPad = textSize * 0.055f
+    // Build vector digit Path according to layout (HORIZONTAL, STACKED 2-row, or VERTICAL column)
     val charGap = textSize * (config.letterSpacing.coerceIn(-0.08f, 0.18f) + 0.03f)
-    val glyphs = listOf(hourStr[0].toString(), hourStr[1].toString(), ":", minStr[0].toString(), minStr[1].toString())
-
-    val advances = FloatArray(glyphs.size)
-    var maxGlyphHeight = 0f
     val tempBounds = RectF()
     val tempPath = Path()
+    val digitRawPath = Path()
+    val colonCenters = mutableListOf<Pair<Float, Float>>()
 
-    for (i in glyphs.indices) {
-      val g = glyphs[i]
-      if (g == ":") {
-        advances[i] = colonWidth + colonPad * 2f
-      } else {
-        advances[i] = basePaint.measureText(g) + charGap
-        basePaint.getTextPath(g, 0, g.length, 0f, 0f, tempPath)
-        tempPath.computeBounds(tempBounds, true)
-        maxGlyphHeight = max(maxGlyphHeight, tempBounds.height())
+    when (config.clockLayout) {
+      ClockLayout.HORIZONTAL -> {
+        val colonWidth = textSize * when (config.clockFont) {
+          ClockFont.CONDENSED, ClockFont.CLEAN_SANS -> 0.16f
+          else -> 0.18f
+        }
+        val colonPad = textSize * 0.055f
+        val glyphs = listOf(hourStr[0].toString(), hourStr[1].toString(), ":", minStr[0].toString(), minStr[1].toString())
+        val advances = FloatArray(glyphs.size)
+        var maxGlyphHeight = 0f
+        for (i in glyphs.indices) {
+          val g = glyphs[i]
+          if (g == ":") {
+            advances[i] = colonWidth + colonPad * 2f
+          } else {
+            advances[i] = basePaint.measureText(g) + charGap
+            basePaint.getTextPath(g, 0, g.length, 0f, 0f, tempPath)
+            tempPath.computeBounds(tempBounds, true)
+            maxGlyphHeight = max(maxGlyphHeight, tempBounds.height())
+          }
+        }
+        if (maxGlyphHeight <= 1f) maxGlyphHeight = textSize * 0.78f
+        var cursorX = 0f
+        for (i in glyphs.indices) {
+          val g = glyphs[i]
+          if (g == ":") {
+            val cx = cursorX + advances[i] * 0.5f - charGap * 0.35f
+            colonCenters.add(cx to -maxGlyphHeight * 0.5f)
+          } else {
+            val gPath = Path()
+            basePaint.getTextPath(g, 0, g.length, cursorX, 0f, gPath)
+            digitRawPath.addPath(gPath)
+          }
+          cursorX += advances[i]
+        }
       }
-    }
-    if (maxGlyphHeight <= 1f) maxGlyphHeight = textSize * 0.78f
 
-    val rawPath = Path()
-    var cursorX = 0f
-    // Sleek soft round pill dots matching the reference iOS 26 Big Clock
-    val dotRadius = textSize * when (config.clockFont) {
-      ClockFont.CLEAN_SANS -> 0.048f
-      ClockFont.CONDENSED -> 0.056f
-      else -> 0.062f
-    }
-
-    for (i in glyphs.indices) {
-      val g = glyphs[i]
-      if (g == ":") {
-        val cx = cursorX + advances[i] * 0.5f - charGap * 0.35f
-        rawPath.addCircle(cx, -maxGlyphHeight * 0.65f, dotRadius, Path.Direction.CW)
-        rawPath.addCircle(cx, -maxGlyphHeight * 0.27f, dotRadius, Path.Direction.CW)
-      } else {
-        val gPath = Path()
-        basePaint.getTextPath(g, 0, g.length, cursorX, 0f, gPath)
-        rawPath.addPath(gPath)
+      ClockLayout.STACKED -> {
+        // Two sleek rows: HH on top, MM on bottom, centered horizontally!
+        val rows = listOf(hourStr, minStr)
+        var rowY = 0f
+        for ((rowIdx, rowText) in rows.withIndex()) {
+          val g0 = rowText[0].toString()
+          val g1 = rowText[1].toString()
+          val p0 = Path()
+          val p1 = Path()
+          basePaint.getTextPath(g0, 0, 1, 0f, 0f, p0)
+          basePaint.getTextPath(g1, 0, 1, basePaint.measureText(g0) + charGap, 0f, p1)
+          val rowPath = Path().apply {
+            addPath(p0)
+            addPath(p1)
+          }
+          val rb = RectF()
+          rowPath.computeBounds(rb, true)
+          val m = Matrix().apply {
+            postTranslate(-rb.centerX(), rowY - rb.top)
+          }
+          rowPath.transform(m)
+          digitRawPath.addPath(rowPath)
+          rowY += rb.height() + textSize * (if (rowIdx == 0) 0.14f else 0f)
+        }
       }
-      cursorX += advances[i]
+
+      ClockLayout.VERTICAL -> {
+        // Single vertical column: H1, H2, M1, M2 stacked harmoniously
+        val chars = listOf(hourStr[0], hourStr[1], minStr[0], minStr[1])
+        var curY = 0f
+        for ((idx, ch) in chars.withIndex()) {
+          val s = ch.toString()
+          val gp = Path()
+          basePaint.getTextPath(s, 0, 1, 0f, 0f, gp)
+          val gb = RectF()
+          gp.computeBounds(gb, true)
+          val m = Matrix().apply {
+            postTranslate(-gb.centerX(), curY - gb.top)
+          }
+          gp.transform(m)
+          digitRawPath.addPath(gp)
+          curY += gb.height() + textSize * (if (idx == 1) 0.18f else 0.08f)
+        }
+      }
     }
 
     val rawBounds = RectF()
-    rawPath.computeBounds(rawBounds, true)
+    digitRawPath.computeBounds(rawBounds, true)
 
     // Keep colon dots circular; allow shrinking scaleY below 1.0 for naturally ultra-tall fonts (e.g. OPPO Big Clock)
     val scaleY = config.clockScaleY.coerceIn(0.45f, 2.25f)
-    val maxTargetH = height * 0.72f
-    val fitWidthScale = min(1f, (width * 0.90f) / max(1f, rawBounds.width()))
+    val maxTargetW = width * 0.90f
+    val maxTargetH = height * (if (config.clockLayout == ClockLayout.HORIZONTAL) 0.72f else 0.78f)
+    val fitWidthScale = min(1f, maxTargetW / max(1f, rawBounds.width()))
     val fitHeightScale = min(1f, maxTargetH / max(1f, rawBounds.height() * fitWidthScale * scaleY))
     val finalScaleX = fitWidthScale * fitHeightScale
     val finalScaleY = fitWidthScale * scaleY * fitHeightScale
 
-    // Rebuild path with crisp circular colon dots AFTER vertical scaling!
     val scaledW = rawBounds.width() * finalScaleX
     val scaledH = rawBounds.height() * finalScaleY
-    val pad = (width * 0.06f).toInt().coerceAtLeast(24)
-    val bmpW = (scaledW + pad * 2f).toInt().coerceIn(16, 2200)
-    val bmpH = (scaledH + pad * 2f).toInt().coerceIn(16, 2400)
 
-    // Transform digits separately from colon so dots remain clean smooth circles
-    val digitRawPath = Path()
-    var dxCursor = 0f
-    var colonCenterX = 0f
-    for (i in glyphs.indices) {
-      val g = glyphs[i]
-      if (g == ":") {
-        colonCenterX = dxCursor + advances[i] * 0.5f - charGap * 0.35f
-      } else {
-        val gPath = Path()
-        basePaint.getTextPath(g, 0, g.length, dxCursor, 0f, gPath)
-        digitRawPath.addPath(gPath)
-      }
-      dxCursor += advances[i]
-    }
+    // Compute rotated bounding box so ANY rotation angle (-180..+180) renders without clipping!
+    val rad = Math.toRadians(config.clockRotationDeg.toDouble())
+    val absCos = abs(cos(rad)).toFloat()
+    val absSin = abs(sin(rad)).toFloat()
+    val rotW = scaledW * absCos + scaledH * absSin
+    val rotH = scaledW * absSin + scaledH * absCos
+    val pad = (width * 0.06f).toInt().coerceAtLeast(24)
+    val bmpW = (rotW + pad * 2f).toInt().coerceIn(16, 2200)
+    val bmpH = (rotH + pad * 2f).toInt().coerceIn(16, 2400)
 
     val transform = Matrix().apply {
-      postTranslate(-rawBounds.left, -rawBounds.top)
+      postTranslate(-rawBounds.centerX(), -rawBounds.centerY())
       postScale(finalScaleX, finalScaleY)
-      postTranslate(pad.toFloat(), pad.toFloat())
+      if (abs(config.clockRotationDeg) > 0.2f) {
+        postRotate(config.clockRotationDeg)
+      }
+      postTranslate(bmpW * 0.5f, bmpH * 0.5f)
     }
     val clockPath = Path()
     digitRawPath.transform(transform, clockPath)
 
-    // Add perfectly round frosted dots for ':'
-    val colonXScaled = (colonCenterX - rawBounds.left) * finalScaleX + pad
-    val rDot = (width * 0.022f * (config.clockSizeFraction / 0.42f)).coerceIn(3.5f, width * 0.036f)
-    val centerYScaled = pad + scaledH * 0.5f
-    val dotSpread = scaledH * 0.165f
-    clockPath.addCircle(colonXScaled, centerYScaled - dotSpread, rDot, Path.Direction.CW)
-    clockPath.addCircle(colonXScaled, centerYScaled + dotSpread, rDot, Path.Direction.CW)
+    // Add perfectly round frosted dots for ':' in HORIZONTAL mode (rotated around clock center!)
+    if (config.clockLayout == ClockLayout.HORIZONTAL && colonCenters.isNotEmpty()) {
+      val (rawCx, _) = colonCenters.first()
+      val rDot = (width * 0.022f * (config.clockSizeFraction / 0.42f)).coerceIn(3.5f, width * 0.036f)
+      val dotSpread = scaledH * 0.165f
+      val localX = (rawCx - rawBounds.centerX()) * finalScaleX
+      val topPt = floatArrayOf(localX, -dotSpread)
+      val botPt = floatArrayOf(localX, dotSpread)
+      val rotM = Matrix().apply {
+        if (abs(config.clockRotationDeg) > 0.2f) postRotate(config.clockRotationDeg)
+        postTranslate(bmpW * 0.5f, bmpH * 0.5f)
+      }
+      rotM.mapPoints(topPt)
+      rotM.mapPoints(botPt)
+      clockPath.addCircle(topPt[0], topPt[1], rDot, Path.Direction.CW)
+      clockPath.addCircle(botPt[0], botPt[1], rDot, Path.Direction.CW)
+    }
 
     val pBounds = RectF()
     clockPath.computeBounds(pBounds, true)

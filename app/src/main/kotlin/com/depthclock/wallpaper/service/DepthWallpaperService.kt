@@ -73,7 +73,10 @@ class DepthWallpaperService : WallpaperService() {
     override fun onVisibilityChanged(visible: Boolean) {
       isVisible = visible
       if (visible) {
-        reloadAssetsAndDraw()
+        ioExecutor.execute {
+          WallpaperStorage.maybeAutoRandomizePreset(this@DepthWallpaperService)
+          reloadAssetsAndDraw()
+        }
         scheduleNextMinute()
       } else {
         mainHandler.removeCallbacks(minuteTick)

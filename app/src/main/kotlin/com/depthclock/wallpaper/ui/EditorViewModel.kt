@@ -62,6 +62,8 @@ data class EditorUiState(
   val canUndoMask: Boolean = false,
   val presets: List<WallpaperPreset> = emptyList(),
   val extractedPalette: List<Long> = emptyList(),
+  val autoRandomEnabled: Boolean = false,
+  val autoRandomIntervalMinutes: Int = 60,
   val statusMessage: String? = null,
   val showGuideDialog: Boolean = false,
   val showSavePresetDialog: Boolean = false,
@@ -100,9 +102,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val frost = WallpaperStorage.buildFrostedBackdrop(bg)
         val presets = WallpaperStorage.loadPresets(app)
         val palette = computePalette(bg)
-        Triple(cfg, Triple(bg, mask, fg), Triple(frost, presets, palette))
+        val autoRand = WallpaperStorage.isAutoRandomEnabled(app)
+        val autoRandMin = WallpaperStorage.getAutoRandomIntervalMinutes(app)
+        Pair(Triple(cfg, Triple(bg, mask, fg), Triple(frost, presets, palette)), autoRand to autoRandMin)
       }
-      val (cfg, bitmaps, extra) = loaded
+      val (mainData, randSettings) = loaded
+      val (cfg, bitmaps, extra) = mainData
       val effectiveCfg = if (cfg.autoColorFromPhoto && extra.third.isNotEmpty()) {
         cfg.copy(clockColorHex = extra.third.first())
       } else {
@@ -118,6 +123,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
           frostedBackdrop = extra.first,
           presets = extra.second,
           extractedPalette = extra.third,
+          autoRandomEnabled = randSettings.first,
+          autoRandomIntervalMinutes = randSettings.second,
           renderRevision = it.renderRevision + 1,
         )
       }
@@ -310,8 +317,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
       val cfg = state.config
       state.copy(
         config = cfg.copy(
-          clockXFraction = (cfg.clockXFraction + dxNorm).coerceIn(0.18f, 0.82f),
-          clockYFraction = (cfg.clockYFraction + dyNorm).coerceIn(0.10f, 0.78f),
+          clockXFraction = (cfg.clockXFraction + dxNorm).coerceIn(0.08f, 0.92f),
+          clockYFraction = (cfg.clockYFraction + dyNorm).coerceIn(0.08f, 0.90f),
         ),
         renderRevision = state.renderRevision + 1,
       )
@@ -319,7 +326,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun resetClockPosition() {
-    updateConfig { it.copy(clockXFraction = 0.50f, clockYFraction = 0.305f) }
+    updateConfig { it.copy(clockXFraction = 0.50f, clockYFraction = 0.305f, clockRotationDeg = 0f) }
   }
 
   fun moveDateBy(dxNorm: Float, dyNorm: Float) {
@@ -327,8 +334,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
       val cfg = state.config
       state.copy(
         config = cfg.copy(
-          dateXFraction = (cfg.dateXFraction + dxNorm).coerceIn(0.20f, 0.80f),
-          dateYFraction = (cfg.dateYFraction + dyNorm).coerceIn(0.03f, 0.85f),
+          dateXFraction = (cfg.dateXFraction + dxNorm).coerceIn(0.08f, 0.92f),
+          dateYFraction = (cfg.dateYFraction + dyNorm).coerceIn(0.03f, 0.90f),
         ),
         renderRevision = state.renderRevision + 1,
       )
@@ -336,7 +343,55 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun resetDatePosition() {
-    updateConfig { it.copy(dateXFraction = 0.50f, dateYFraction = 0.095f) }
+    updateConfig { it.copy(dateXFraction = 0.50f, dateYFraction = 0.095f, dateRotationDeg = 0f) }
+  }
+
+  fun setAutoRandomEnabled(enabled: Boolean) {
+    WallpaperStorage.setAutoRandomEnabled(getApplication(), enabled)
+    _uiState.update {
+      it.copy(
+        autoRandomEnabled = enabled,
+        statusMessage = if (enabled) "Đã bật tự động đổi ngẫu nhiên các mẫu!" else "Đã tắt tự đổi ngẫu nhiên.",
+      )
+    }
+  }
+
+  fun setAutoRandomInterval(minutes: Int) {
+    WallpaperStorage.setAutoRandomIntervalMinutes(getApplication(), minutes)
+    _uiState.update { it.copy(autoRandomIntervalMinutes = minutes) }
+  }
+
+  fun switchToRandomPresetNow() {
+    viewModelScope.launch {
+      val app = getApplication<Application>()
+      val switched = withContext(Dispatchers.IO) {
+        WallpaperStorage.switchToRandomPreset(app)
+      }
+      if (switched == null) {
+        _uiState.update { it.copy(statusMessage = "Hãy lưu ít nhất 1 mẫu trong tab Mẫu trước!") }
+        return@launch
+      }
+      val loaded = withContext(Dispatchers.IO) {
+        val (bg, mask) = WallpaperStorage.loadPresetBitmaps(app, switched) ?: return@withContext null
+        val fg = WallpaperStorage.buildForegroundCutout(bg, mask, switched.config.invertMask)
+        val frost = WallpaperStorage.buildFrostedBackdrop(bg)
+        val palette = computePalette(bg)
+        Triple(bg, mask, Triple(fg, frost, palette))
+      } ?: return@launch
+      clearUndoStack()
+      _uiState.update {
+        it.copy(
+          config = switched.config,
+          backgroundBitmap = loaded.first,
+          maskBitmap = loaded.second,
+          foregroundCutout = loaded.third.first,
+          frostedBackdrop = loaded.third.second,
+          extractedPalette = loaded.third.third,
+          renderRevision = it.renderRevision + 1,
+          statusMessage = "Ngẫu nhiên: \"${switched.name}\"!",
+        )
+      }
+    }
   }
 
   fun transformPhoto(zoomChange: Float, panXNorm: Float, panYNorm: Float) {

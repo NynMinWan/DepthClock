@@ -75,6 +75,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Visibility
@@ -134,7 +135,9 @@ import com.depthclock.wallpaper.R
 import com.depthclock.wallpaper.data.WallpaperStorage
 import com.depthclock.wallpaper.model.ClockConfig
 import com.depthclock.wallpaper.model.ClockFont
+import com.depthclock.wallpaper.model.ClockLayout
 import com.depthclock.wallpaper.model.ClockStyle
+import com.depthclock.wallpaper.model.DateLayout
 import com.depthclock.wallpaper.model.WallpaperPreset
 import com.depthclock.wallpaper.rendering.DepthClockRenderer
 import com.depthclock.wallpaper.service.DepthWallpaperService
@@ -409,7 +412,12 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
             )
             EditorTab.PRESETS -> PresetsControls(
               presets = state.presets,
+              autoRandomEnabled = state.autoRandomEnabled,
+              autoRandomIntervalMinutes = state.autoRandomIntervalMinutes,
               onSaveNew = { viewModel.setSavePresetDialogVisible(true) },
+              onRandomNow = viewModel::switchToRandomPresetNow,
+              onToggleAutoRandom = viewModel::setAutoRandomEnabled,
+              onSelectInterval = viewModel::setAutoRandomInterval,
               onApplyPreset = viewModel::applyPresetAndPush,
               onDeletePreset = viewModel::deletePreset,
             )
@@ -1063,6 +1071,39 @@ private fun ClockControls(
       }
     }
 
+    // Clock layout orientation: Ngang / 2 dòng / Cột dọc
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      ClockLayout.entries.forEach { layout ->
+        FilterChip(
+          selected = config.clockLayout == layout,
+          onClick = { onUpdate { it.copy(clockLayout = layout) } },
+          label = { Text(layout.label, fontSize = 12.sp) },
+          colors = chipColors(),
+        )
+      }
+      listOf(0f to "0°", -90f to "-90°", 90f to "+90°", -15f to "-15°", 15f to "+15°").forEach { (deg, lbl) ->
+        FilterChip(
+          selected = kotlin.math.abs(config.clockRotationDeg - deg) < 0.5f,
+          onClick = { onUpdate { it.copy(clockRotationDeg = deg) } },
+          label = { Text(lbl, fontSize = 11.sp) },
+          colors = chipColors(),
+        )
+      }
+    }
+
+    LabeledSlider(
+      label = "Góc xoay đồng hồ",
+      valueText = "${config.clockRotationDeg.toInt()}°",
+      value = config.clockRotationDeg,
+      range = -180f..180f,
+      onValueChange = { v -> onUpdate { it.copy(clockRotationDeg = v) } },
+    )
     LabeledSlider(
       label = "Cỡ chữ",
       valueText = "${(config.clockSizeFraction * 100).toInt()}%",
@@ -1304,6 +1345,45 @@ private fun DateControls(
       checked = config.dateBehindSubject,
       onCheckedChange = { checked -> onUpdate { it.copy(dateBehindSubject = checked) } },
     )
+    // Date orientation: 1 dòng / 2 dòng / Xoay dọc + quick angle chips
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      DateLayout.entries.forEach { layout ->
+        FilterChip(
+          selected = config.dateLayout == layout,
+          onClick = {
+            onUpdate {
+              val rot = if (layout == DateLayout.VERTICAL && kotlin.math.abs(it.dateRotationDeg) < 0.5f) -90f
+              else if (layout != DateLayout.VERTICAL && kotlin.math.abs(it.dateRotationDeg + 90f) < 0.5f) 0f
+              else it.dateRotationDeg
+              it.copy(dateLayout = layout, dateRotationDeg = rot)
+            }
+          },
+          label = { Text(layout.label, fontSize = 11.sp) },
+          colors = chipColors(),
+        )
+      }
+      listOf(0f to "0°", -90f to "-90°", 90f to "+90°").forEach { (deg, lbl) ->
+        FilterChip(
+          selected = kotlin.math.abs(config.dateRotationDeg - deg) < 0.5f,
+          onClick = { onUpdate { it.copy(dateRotationDeg = deg) } },
+          label = { Text(lbl, fontSize = 11.sp) },
+          colors = chipColors(),
+        )
+      }
+    }
+    LabeledSlider(
+      label = "Góc xoay ngày",
+      valueText = "${config.dateRotationDeg.toInt()}°",
+      value = config.dateRotationDeg,
+      range = -180f..180f,
+      onValueChange = { v -> onUpdate { it.copy(dateRotationDeg = v) } },
+    )
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
@@ -1336,7 +1416,12 @@ private fun DateControls(
 @Composable
 private fun PresetsControls(
   presets: List<WallpaperPreset>,
+  autoRandomEnabled: Boolean,
+  autoRandomIntervalMinutes: Int,
   onSaveNew: () -> Unit,
+  onRandomNow: () -> Unit,
+  onToggleAutoRandom: (Boolean) -> Unit,
+  onSelectInterval: (Int) -> Unit,
   onApplyPreset: (WallpaperPreset) -> Unit,
   onDeletePreset: (String) -> Unit,
 ) {
@@ -1344,30 +1429,71 @@ private fun PresetsControls(
   Column(
     modifier = Modifier
       .fillMaxSize()
-      .padding(horizontal = 16.dp, vertical = 8.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
+      .verticalScroll(rememberScrollState())
+      .padding(horizontal = 16.dp, vertical = 6.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Button(
-      onClick = onSaveNew,
-      modifier = Modifier.fillMaxWidth(),
-      colors = ButtonDefaults.buttonColors(containerColor = CardDark, contentColor = Color.White),
-      shape = RoundedCornerShape(12.dp),
-      border = BorderStroke(1.dp, AccentIce.copy(alpha = 0.45f)),
-    ) {
-      Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = AccentIce, modifier = Modifier.size(18.dp))
-      Spacer(modifier = Modifier.width(8.dp))
-      Text("Lưu cấu hình & ảnh hiện tại thành mẫu", fontSize = 13.sp)
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Button(
+        onClick = onSaveNew,
+        modifier = Modifier.weight(1.3f),
+        colors = ButtonDefaults.buttonColors(containerColor = CardDark, contentColor = Color.White),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, AccentIce.copy(alpha = 0.45f)),
+        contentPadding = PaddingValues(vertical = 8.dp),
+      ) {
+        Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = AccentIce, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Lưu mẫu mới", fontSize = 12.sp)
+      }
+      Button(
+        onClick = onRandomNow,
+        enabled = presets.isNotEmpty(),
+        modifier = Modifier.weight(1f),
+        colors = ButtonDefaults.buttonColors(containerColor = AccentIce, contentColor = Color(0xFF062033)),
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(vertical = 8.dp),
+      ) {
+        Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(5.dp))
+        Text("Ngẫu nhiên", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+      }
+    }
+
+    SwitchRow(
+      label = "Tự đổi ngẫu nhiên từ các mẫu đã lưu",
+      checked = autoRandomEnabled,
+      onCheckedChange = onToggleAutoRandom,
+    )
+
+    if (autoRandomEnabled) {
+      val intervals = listOf(0 to "Mỗi bật màn", 15 to "15 phút", 30 to "30 phút", 60 to "1 giờ", 180 to "3 giờ")
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        intervals.forEach { (min, label) ->
+          FilterChip(
+            selected = autoRandomIntervalMinutes == min,
+            onClick = { onSelectInterval(min) },
+            label = { Text(label, fontSize = 11.sp) },
+            colors = chipColors(),
+          )
+        }
+      }
     }
 
     if (presets.isEmpty()) {
       Box(
         modifier = Modifier
           .fillMaxWidth()
-          .weight(1f),
+          .height(92.dp),
         contentAlignment = Alignment.Center,
       ) {
         Text(
-          text = "Chưa có mẫu nào được lưu.\nTùy chỉnh xong bấm nút phía trên để lưu nhanh.",
+          text = "Chưa có mẫu nào được lưu.\nTùy chỉnh xong bấm \"Lưu mẫu mới\" để thêm vào bộ xoay ngẫu nhiên.",
           color = TextMuted,
           fontSize = 12.sp,
           lineHeight = 18.sp,

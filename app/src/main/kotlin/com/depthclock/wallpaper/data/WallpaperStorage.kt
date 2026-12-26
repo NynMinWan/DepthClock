@@ -40,6 +40,9 @@ object WallpaperStorage {
   private const val PRESETS_DIR = "presets"
   private const val KEY_ACTIVE_PRESET_ID = "active_preset_id"
   private const val KEY_HAS_SET_WALLPAPER = "has_set_wallpaper_once"
+  private const val KEY_AUTO_RANDOM_ENABLED = "auto_random_enabled"
+  private const val KEY_AUTO_RANDOM_INTERVAL_MIN = "auto_random_interval_min"
+  private const val KEY_LAST_RANDOM_SWITCH_MS = "last_random_switch_ms"
   const val ACTION_CYCLE_PRESET = "com.depthclock.wallpaper.ACTION_CYCLE_PRESET"
 
   private val json = Json {
@@ -208,19 +211,102 @@ object WallpaperStorage {
       .apply()
   }
 
+  fun isAutoRandomEnabled(context: Context): Boolean {
+    return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .getBoolean(KEY_AUTO_RANDOM_ENABLED, false)
+  }
+
+  fun setAutoRandomEnabled(context: Context, enabled: Boolean) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .putBoolean(KEY_AUTO_RANDOM_ENABLED, enabled)
+      .apply()
+  }
+
+  /** Interval in minutes. 0 means switch on every screen wake (throttled >= 30s). */
+  fun getAutoRandomIntervalMinutes(context: Context): Int {
+    return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .getInt(KEY_AUTO_RANDOM_INTERVAL_MIN, 60)
+  }
+
+  fun setAutoRandomIntervalMinutes(context: Context, minutes: Int) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .putInt(KEY_AUTO_RANDOM_INTERVAL_MIN, minutes)
+      .apply()
+  }
+
+  fun getLastRandomSwitchMs(context: Context): Long {
+    return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .getLong(KEY_LAST_RANDOM_SWITCH_MS, 0L)
+  }
+
+  private fun markRandomSwitched(context: Context) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .putLong(KEY_LAST_RANDOM_SWITCH_MS, System.currentTimeMillis())
+      .apply()
+  }
+
+  /** Pure index picker for sequential or non-repeating random preset selection. */
+  fun pickNextPresetIndex(
+    size: Int,
+    currentIndex: Int,
+    randomMode: Boolean,
+    randomInt: (Int) -> Int = { kotlin.random.Random.nextInt(it) },
+  ): Int {
+    if (size <= 0) return -1
+    if (size == 1) return 0
+    if (!randomMode) return (currentIndex + 1).coerceIn(0, size - 1).let { if (currentIndex + 1 >= size) 0 else it }
+    val validCurrent = if (currentIndex in 0 until size) currentIndex else -1
+    if (validCurrent == -1) return randomInt(size)
+    // Pick uniformly from (size - 1) alternatives so it never repeats the exact same wallpaper twice in a row
+    val pick = randomInt(size - 1)
+    return if (pick >= validCurrent) pick + 1 else pick
+  }
+
+  fun maybeAutoRandomizePreset(context: Context): WallpaperPreset? {
+    if (!isAutoRandomEnabled(context)) return null
+    val presets = loadPresets(context)
+    if (presets.size < 2) return null
+    val intervalMin = getAutoRandomIntervalMinutes(context)
+    val requiredMs = if (intervalMin <= 0) 30_000L else intervalMin * 60_000L
+    val elapsed = System.currentTimeMillis() - getLastRandomSwitchMs(context)
+    if (elapsed < requiredMs) return null
+    return switchToRandomPreset(context)
+  }
+
+  fun switchToRandomPreset(context: Context): WallpaperPreset? {
+    val presets = loadPresets(context)
+    if (presets.isEmpty()) return null
+    val currentId = getActivePresetId(context)
+    val currentIndex = presets.indexOfFirst { it.id == currentId }
+    val nextIdx = pickNextPresetIndex(presets.size, currentIndex, randomMode = true)
+    val next = presets[nextIdx]
+    val (bg, mask) = loadPresetBitmaps(context, next) ?: return null
+    saveActiveLayers(context, bg, mask, next.config, notifyWallpaper = true)
+    setActivePresetId(context, next.id)
+    markRandomSwitched(context)
+    bg.recycle()
+    mask.recycle()
+    return next
+  }
+
   /**
-   * Instantly swaps active wallpaper layers to the next saved preset and notifies
-   * DepthWallpaperService so the lock screen refreshes in place without opening the app.
+   * Instantly swaps active wallpaper layers to the next saved preset (or random when enabled)
+   * and notifies DepthWallpaperService without opening the app.
    */
   fun cycleToNextPreset(context: Context): WallpaperPreset? {
     val presets = loadPresets(context)
     if (presets.isEmpty()) return null
     val currentId = getActivePresetId(context)
     val currentIndex = presets.indexOfFirst { it.id == currentId }
-    val next = presets[(currentIndex + 1) % presets.size]
+    val nextIdx = pickNextPresetIndex(presets.size, currentIndex, randomMode = isAutoRandomEnabled(context))
+    val next = presets[nextIdx]
     val (bg, mask) = loadPresetBitmaps(context, next) ?: return null
     saveActiveLayers(context, bg, mask, next.config, notifyWallpaper = true)
     setActivePresetId(context, next.id)
+    markRandomSwitched(context)
     bg.recycle()
     mask.recycle()
     return next

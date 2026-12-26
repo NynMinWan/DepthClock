@@ -20,6 +20,20 @@ enum class ClockFont(val label: String) {
 }
 
 @Serializable
+enum class ClockLayout(val label: String) {
+  HORIZONTAL("Ngang"),
+  STACKED("2 dòng"),
+  VERTICAL("Cột dọc"),
+}
+
+@Serializable
+enum class DateLayout(val label: String) {
+  SINGLE_LINE("1 dòng"),
+  TWO_LINES("2 dòng"),
+  VERTICAL("Xoay dọc"),
+}
+
+@Serializable
 data class ClockConfig(
   val clockStyle: ClockStyle = ClockStyle.LIQUID_GLASS,
   val clockFont: ClockFont = ClockFont.CONDENSED,
@@ -50,6 +64,10 @@ data class ClockConfig(
   val useCustomFont: Boolean = false,
   val customFontName: String = "",
   val customFontStamp: Long = 0L,
+  val clockLayout: ClockLayout = ClockLayout.HORIZONTAL,
+  val clockRotationDeg: Float = 0f,
+  val dateLayout: DateLayout = DateLayout.SINGLE_LINE,
+  val dateRotationDeg: Float = 0f,
 )
 
 @Serializable
