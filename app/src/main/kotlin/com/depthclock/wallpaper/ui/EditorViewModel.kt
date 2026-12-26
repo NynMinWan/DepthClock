@@ -14,6 +14,7 @@ import com.depthclock.wallpaper.data.WallpaperStorage
 import com.depthclock.wallpaper.model.ClockConfig
 import com.depthclock.wallpaper.model.WallpaperPreset
 import com.depthclock.wallpaper.rendering.DepthClockRenderer
+import com.depthclock.wallpaper.rendering.WallpaperColorExtractor
 import com.depthclock.wallpaper.segmentation.SkyMaskEngine
 import com.depthclock.wallpaper.segmentation.SubjectSegmenterHelper
 import com.depthclock.wallpaper.updater.AppUpdater
@@ -58,6 +59,7 @@ data class EditorUiState(
   val showMaskOverlay: Boolean = false,
   val canUndoMask: Boolean = false,
   val presets: List<WallpaperPreset> = emptyList(),
+  val extractedPalette: List<Long> = emptyList(),
   val statusMessage: String? = null,
   val showGuideDialog: Boolean = false,
   val showSavePresetDialog: Boolean = false,
@@ -95,18 +97,25 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val fg = WallpaperStorage.buildForegroundCutout(bg, mask, cfg.invertMask)
         val frost = WallpaperStorage.buildFrostedBackdrop(bg)
         val presets = WallpaperStorage.loadPresets(app)
-        Triple(cfg, Triple(bg, mask, fg), Pair(frost, presets))
+        val palette = computePalette(bg)
+        Triple(cfg, Triple(bg, mask, fg), Triple(frost, presets, palette))
       }
       val (cfg, bitmaps, extra) = loaded
+      val effectiveCfg = if (cfg.autoColorFromPhoto && extra.third.isNotEmpty()) {
+        cfg.copy(clockColorHex = extra.third.first())
+      } else {
+        cfg
+      }
       _uiState.update {
         it.copy(
           isLoading = false,
-          config = cfg,
+          config = effectiveCfg,
           backgroundBitmap = bitmaps.first,
           maskBitmap = bitmaps.second,
           foregroundCutout = bitmaps.third,
           frostedBackdrop = extra.first,
           presets = extra.second,
+          extractedPalette = extra.third,
           renderRevision = it.renderRevision + 1,
         )
       }
@@ -343,6 +352,25 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     updateConfig { it.copy(photoScale = 1.0f, photoOffsetX = 0.0f, photoOffsetY = 0.0f) }
   }
 
+  fun toggleAutoPhotoColor() {
+    val state = _uiState.value
+    val nextEnabled = !state.config.autoColorFromPhoto
+    val autoColor = if (nextEnabled && state.extractedPalette.isNotEmpty()) {
+      state.extractedPalette.first()
+    } else {
+      state.config.clockColorHex
+    }
+    updateConfig {
+      it.copy(autoColorFromPhoto = nextEnabled, clockColorHex = autoColor)
+    }
+  }
+
+  fun selectManualColor(colorHex: Long) {
+    updateConfig {
+      it.copy(autoColorFromPhoto = false, clockColorHex = colorHex)
+    }
+  }
+
   fun importPhoto(uri: Uri) {
     viewModelScope.launch {
       _uiState.update { it.copy(isSegmenting = true, statusMessage = "Đang mở ảnh & tách chủ thể bằng AI...") }
@@ -368,21 +396,31 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             Triple(emptyMask, "MANUAL", "Ảnh tối/chân dung cần mạng để Tự tách AI lần đầu. Anh có thể thử lại hoặc dùng Cọ tay!")
           }
         }
-        val (fg, frost) = withContext(Dispatchers.Default) {
-          WallpaperStorage.buildForegroundCutout(bg, mask, cfg.invertMask) to
-            WallpaperStorage.buildFrostedBackdrop(bg)
+        val (fg, frost, palette) = withContext(Dispatchers.Default) {
+          Triple(
+            WallpaperStorage.buildForegroundCutout(bg, mask, cfg.invertMask),
+            WallpaperStorage.buildFrostedBackdrop(bg),
+            computePalette(bg),
+          )
         }
-        Pair(Triple(bg, mask, sourceLabel), Triple(fg, frost, message))
+        Pair(Triple(bg, mask, sourceLabel), Triple(Triple(fg, frost, palette), message, Unit))
       }
       result.onSuccess { (layers, derived) ->
+        val (fg, frost, palette) = derived.first
         clearUndoStack()
         _uiState.update {
+          val nextColor = if (it.config.autoColorFromPhoto && palette.isNotEmpty()) {
+            palette.first()
+          } else {
+            it.config.clockColorHex
+          }
           it.copy(
             isSegmenting = false,
             backgroundBitmap = layers.first,
             maskBitmap = layers.second,
-            foregroundCutout = derived.first,
-            frostedBackdrop = derived.second,
+            foregroundCutout = fg,
+            frostedBackdrop = frost,
+            extractedPalette = palette,
             config = it.config.copy(
               depthEnabled = true,
               dateBehindSubject = false,
@@ -390,9 +428,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
               photoScale = 1.0f,
               photoOffsetX = 0.0f,
               photoOffsetY = 0.0f,
+              clockColorHex = nextColor,
             ),
             renderRevision = it.renderRevision + 1,
-            statusMessage = derived.third,
+            statusMessage = derived.second,
           )
         }
       }.onFailure { err ->
@@ -651,7 +690,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val (bg, mask) = WallpaperStorage.loadPresetBitmaps(app, preset) ?: return@withContext null
         val fg = WallpaperStorage.buildForegroundCutout(bg, mask, preset.config.invertMask)
         val frost = WallpaperStorage.buildFrostedBackdrop(bg)
-        Triple(bg, mask, Pair(fg, frost))
+        val palette = computePalette(bg)
+        Triple(bg, mask, Triple(fg, frost, palette))
       } ?: run {
         _uiState.update { it.copy(statusMessage = "Không tìm thấy file ảnh của mẫu này.") }
         return@launch
@@ -664,6 +704,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
           maskBitmap = loaded.second,
           foregroundCutout = loaded.third.first,
           frostedBackdrop = loaded.third.second,
+          extractedPalette = loaded.third.third,
           renderRevision = it.renderRevision + 1,
           statusMessage = "Đã mở mẫu \"${preset.name}\".",
         )
@@ -708,6 +749,16 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     while (maskUndoStack.isNotEmpty()) {
       maskUndoStack.removeFirst().recycle()
     }
+  }
+
+  private fun computePalette(source: Bitmap): List<Long> {
+    val smallW = 72
+    val smallH = (smallW * (source.height.toFloat() / max(1, source.width))).toInt().coerceAtLeast(72)
+    val small = Bitmap.createScaledBitmap(source, smallW, smallH, true)
+    val pixels = IntArray(smallW * smallH)
+    small.getPixels(pixels, 0, smallW, 0, 0, smallW, smallH)
+    small.recycle()
+    return WallpaperColorExtractor.extractGlassPalette(pixels, smallW, smallH)
   }
 
   private fun createSkyMaskBitmap(source: Bitmap, sensitivity: Float, feather: Int): Bitmap {

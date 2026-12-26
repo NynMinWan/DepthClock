@@ -369,12 +369,13 @@ object DepthClockRenderer {
 
     when (config.clockStyle) {
       ClockStyle.LIQUID_GLASS -> {
+        val rimTint = blendColors(baseColor, Color.WHITE, 0.42f)
         // Scale ALL blurs & strokes strictly proportionally to canvas width so
         // preview (~500px) and live wallpaper (1080px) look identical and airy!
         val glowBlur = (width * 0.015f).coerceAtLeast(2.5f)
         val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
           style = Paint.Style.FILL
-          color = applyAlpha(Color.WHITE, 0.30f * alphaFactor * (0.4f + glass * 0.6f))
+          color = applyAlpha(rimTint, 0.34f * alphaFactor * (0.4f + glass * 0.6f))
           maskFilter = BlurMaskFilter(glowBlur, BlurMaskFilter.Blur.OUTER)
         }
         c.drawPath(clockPath, glowPaint)
@@ -408,7 +409,7 @@ object DepthClockRenderer {
           strokeWidth = rimThickness * (0.70f + glass * 0.45f)
           strokeJoin = Paint.Join.ROUND
           strokeCap = Paint.Cap.ROUND
-          color = applyAlpha(Color.WHITE, 0.92f * alphaFactor)
+          color = applyAlpha(rimTint, 0.92f * alphaFactor)
           maskFilter = BlurMaskFilter(rimBlur, BlurMaskFilter.Blur.NORMAL)
         }
         c.drawPath(clockPath, innerGlow)
@@ -557,5 +558,14 @@ object DepthClockRenderer {
   private fun applyAlpha(color: Int, alphaFraction: Float): Int {
     val a = (Color.alpha(color) * alphaFraction.coerceIn(0f, 1f)).toInt().coerceIn(0, 255)
     return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
+  }
+
+  private fun blendColors(colorA: Int, colorB: Int, ratioB: Float): Int {
+    val t = ratioB.coerceIn(0f, 1f)
+    val inv = 1f - t
+    val r = (Color.red(colorA) * inv + Color.red(colorB) * t).toInt().coerceIn(0, 255)
+    val g = (Color.green(colorA) * inv + Color.green(colorB) * t).toInt().coerceIn(0, 255)
+    val b = (Color.blue(colorA) * inv + Color.blue(colorB) * t).toInt().coerceIn(0, 255)
+    return Color.rgb(r, g, b)
   }
 }

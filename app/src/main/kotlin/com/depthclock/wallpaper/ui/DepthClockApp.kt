@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
@@ -311,7 +312,10 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
           when (state.selectedTab) {
             EditorTab.CLOCK -> ClockControls(
               config = state.config,
+              extractedPalette = state.extractedPalette,
               onUpdate = viewModel::updateConfig,
+              onToggleAutoColor = viewModel::toggleAutoPhotoColor,
+              onSelectColor = viewModel::selectManualColor,
               onResetPosition = viewModel::resetClockPosition,
             )
             EditorTab.DEPTH -> DepthControls(
@@ -627,7 +631,10 @@ private fun TabButton(
 @Composable
 private fun ClockControls(
   config: ClockConfig,
+  extractedPalette: List<Long>,
   onUpdate: ((ClockConfig) -> ClockConfig) -> Unit,
+  onToggleAutoColor: () -> Unit,
+  onSelectColor: (Long) -> Unit,
   onResetPosition: () -> Unit,
 ) {
   Column(
@@ -676,7 +683,49 @@ private fun ClockControls(
       )
     }
 
-    // Color swatches + reset position
+    // Auto color from wallpaper + extracted palette row
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .horizontalScroll(rememberScrollState()),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      FilterChip(
+        selected = config.autoColorFromPhoto,
+        onClick = onToggleAutoColor,
+        leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(15.dp)) },
+        label = { Text("Tự theo ảnh", fontSize = 11.sp) },
+        colors = chipColors(),
+      )
+      extractedPalette.forEach { hex ->
+        val selected = config.clockColorHex == hex
+        Box(
+          modifier = Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(Color(hex))
+            .border(
+              width = if (selected) 2.5.dp else 1.dp,
+              color = if (selected) AccentIce else Color.White.copy(alpha = 0.28f),
+              shape = CircleShape,
+            )
+            .clickable { onSelectColor(hex) },
+          contentAlignment = Alignment.Center,
+        ) {
+          if (selected) {
+            Icon(
+              Icons.Rounded.Check,
+              contentDescription = null,
+              tint = Color(0xFF0F172A),
+              modifier = Modifier.size(13.dp),
+            )
+          }
+        }
+      }
+    }
+
+    // Classic color swatches + reset position
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
@@ -684,10 +733,10 @@ private fun ClockControls(
     ) {
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         ColorSwatches.forEach { (hex, _) ->
-          val selected = config.clockColorHex == hex
+          val selected = !config.autoColorFromPhoto && config.clockColorHex == hex
           Box(
             modifier = Modifier
-              .size(28.dp)
+              .size(26.dp)
               .clip(CircleShape)
               .background(Color(hex))
               .border(
@@ -695,7 +744,7 @@ private fun ClockControls(
                 color = if (selected) AccentIce else Color.White.copy(alpha = 0.25f),
                 shape = CircleShape,
               )
-              .clickable { onUpdate { it.copy(clockColorHex = hex) } },
+              .clickable { onSelectColor(hex) },
             contentAlignment = Alignment.Center,
           ) {
             if (selected) {
@@ -703,7 +752,7 @@ private fun ClockControls(
                 Icons.Rounded.Check,
                 contentDescription = null,
                 tint = if (hex == 0xFF1F2937L) Color.White else Color(0xFF0F172A),
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(13.dp),
               )
             }
           }

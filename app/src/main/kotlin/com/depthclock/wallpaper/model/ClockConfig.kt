@@ -45,6 +45,7 @@ data class ClockConfig(
   val photoScale: Float = 1.0f,
   val photoOffsetX: Float = 0.0f,
   val photoOffsetY: Float = 0.0f,
+  val autoColorFromPhoto: Boolean = false,
 )
 
 @Serializable
