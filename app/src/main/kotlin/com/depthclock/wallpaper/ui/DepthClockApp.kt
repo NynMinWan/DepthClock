@@ -1,0 +1,1240 @@
+package com.depthclock.wallpaper.ui
+
+import android.app.WallpaperManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.depthclock.wallpaper.BuildConfig
+import com.depthclock.wallpaper.data.WallpaperStorage
+import com.depthclock.wallpaper.model.ClockConfig
+import com.depthclock.wallpaper.model.ClockFont
+import com.depthclock.wallpaper.model.ClockStyle
+import com.depthclock.wallpaper.model.WallpaperPreset
+import com.depthclock.wallpaper.rendering.DepthClockRenderer
+import com.depthclock.wallpaper.service.DepthWallpaperService
+import com.depthclock.wallpaper.updater.AppUpdater
+import com.depthclock.wallpaper.updater.UpdateInfo
+import com.depthclock.wallpaper.updater.UpdaterUtils
+import kotlinx.coroutines.delay
+import java.time.LocalDateTime
+
+private val BgDark = Color(0xFF090B10)
+private val PanelDark = Color(0xFF131722)
+private val CardDark = Color(0xFF1C2232)
+private val AccentIce = Color(0xFF7DD3FC)
+private val TextMuted = Color(0xFF94A3B8)
+
+private val ColorSwatches = listOf(
+  0xFFFFFFFFL to "Trắng",
+  0xFFD9F2FFL to "Băng",
+  0xFFFFF3CDL to "Kem",
+  0xFFFFD6E7L to "Hồng",
+  0xFFD1FAE5L to "Ngọc",
+  0xFF1F2937L to "Than",
+)
+
+@Composable
+fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
+  val state by viewModel.uiState.collectAsState()
+  val context = LocalContext.current
+
+  val photoPicker = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.PickVisualMedia(),
+  ) { uri ->
+    if (uri != null) {
+      viewModel.importPhoto(uri)
+    }
+  }
+
+  // Auto-refresh displayed clock time every 15 seconds while editor stays open
+  var now by remember { mutableStateOf(LocalDateTime.now()) }
+  LaunchedEffect(Unit) {
+    while (true) {
+      now = LocalDateTime.now()
+      delay(15_000L)
+    }
+  }
+
+  // Auto-dismiss transient status toast
+  LaunchedEffect(state.statusMessage) {
+    if (state.statusMessage != null) {
+      delay(4000L)
+      viewModel.clearStatusMessage()
+    }
+  }
+
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(BgDark)
+      .statusBarsPadding()
+      .navigationBarsPadding(),
+  ) {
+    // 1. Top Toolbar
+    TopBar(
+      hasUpdate = state.availableUpdate != null,
+      onPickPhoto = {
+        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+      },
+      onCheckUpdate = {
+        if (state.availableUpdate != null) {
+          viewModel.setUpdateDialogVisible(true)
+        } else {
+          viewModel.checkForUpdates(manual = true)
+        }
+      },
+      onShowGuide = { viewModel.setGuideDialogVisible(true) },
+      onApply = {
+        viewModel.persistForWallpaper {
+          launchLiveWallpaperChooser(context)
+        }
+      },
+    )
+
+    // 2. Central interactive 19.5:9 Preview
+    Box(
+      modifier = Modifier
+        .weight(1f)
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp, vertical = 6.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      if (state.isLoading || state.backgroundBitmap == null) {
+        CircularProgressIndicator(color = AccentIce)
+      } else {
+        PreviewPhoneFrame(
+          state = state,
+          dateTime = now,
+          onMoveClock = viewModel::moveClockBy,
+          onBrushStart = viewModel::startBrushStroke,
+          onBrushMove = viewModel::paintBrushAt,
+          onBrushEnd = viewModel::finishBrushStroke,
+          onToggleBrushShortcut = {
+            if (state.brushMode == BrushMode.MOVE_CLOCK) {
+              viewModel.selectTab(EditorTab.DEPTH)
+              viewModel.setBrushMode(BrushMode.KEEP_SUBJECT)
+            } else {
+              viewModel.setBrushMode(BrushMode.MOVE_CLOCK)
+            }
+          },
+        )
+      }
+
+      if (state.isSegmenting) {
+        Surface(
+          color = Color(0xCC0F172A),
+          shape = RoundedCornerShape(16.dp),
+          border = BorderStroke(1.dp, AccentIce.copy(alpha = 0.4f)),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(18.dp),
+              strokeWidth = 2.dp,
+              color = AccentIce,
+            )
+            Text(
+              text = state.statusMessage ?: "Đang xử lý...",
+              color = Color.White,
+              fontSize = 13.sp,
+            )
+          }
+        }
+      } else if (state.statusMessage != null) {
+        Surface(
+          modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 8.dp),
+          color = Color(0xE61E293B),
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        ) {
+          Text(
+            text = state.statusMessage!!,
+            color = Color.White,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+          )
+        }
+      }
+    }
+
+    // 3. Bottom Control Panel
+    Surface(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(274.dp),
+      color = PanelDark,
+      shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+      border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+    ) {
+      Column(modifier = Modifier.fillMaxSize()) {
+        // Tab bar
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          EditorTab.entries.forEach { tab ->
+            val selected = state.selectedTab == tab
+            val icon = when (tab) {
+              EditorTab.CLOCK -> Icons.Rounded.Schedule
+              EditorTab.DEPTH -> Icons.Rounded.Layers
+              EditorTab.DATE -> Icons.Rounded.CalendarMonth
+              EditorTab.PRESETS -> Icons.Rounded.Style
+            }
+            TabButton(
+              modifier = Modifier.weight(1f),
+              label = tab.label,
+              icon = icon,
+              selected = selected,
+              onClick = { viewModel.selectTab(tab) },
+            )
+          }
+        }
+
+        // Scrollable controls body
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth(),
+        ) {
+          when (state.selectedTab) {
+            EditorTab.CLOCK -> ClockControls(
+              config = state.config,
+              onUpdate = viewModel::updateConfig,
+              onResetPosition = viewModel::resetClockPosition,
+            )
+            EditorTab.DEPTH -> DepthControls(
+              state = state,
+              onUpdate = viewModel::updateConfig,
+              onRunAi = viewModel::runAiSegmentation,
+              onRunSky = viewModel::runSkySegmentation,
+              onSetBrushMode = viewModel::setBrushMode,
+              onSetBrushSize = viewModel::setBrushSize,
+              onToggleOverlay = viewModel::toggleMaskOverlay,
+              onUndo = viewModel::undoMask,
+              onClearMask = viewModel::clearMask,
+            )
+            EditorTab.DATE -> DateControls(
+              config = state.config,
+              onUpdate = viewModel::updateConfig,
+            )
+            EditorTab.PRESETS -> PresetsControls(
+              presets = state.presets,
+              onSaveNew = { viewModel.setSavePresetDialogVisible(true) },
+              onApplyPreset = viewModel::applyPreset,
+              onDeletePreset = viewModel::deletePreset,
+            )
+          }
+        }
+      }
+    }
+  }
+
+  if (state.showGuideDialog) {
+    OneUiGuideDialog(onDismiss = { viewModel.setGuideDialogVisible(false) })
+  }
+
+  if (state.showSavePresetDialog) {
+    SavePresetDialog(
+      onDismiss = { viewModel.setSavePresetDialogVisible(false) },
+      onSave = viewModel::savePreset,
+    )
+  }
+
+  val updateInfo = state.availableUpdate
+  if (state.showUpdateDialog && updateInfo != null) {
+    UpdateDialog(
+      info = updateInfo,
+      isDownloading = state.isDownloadingUpdate,
+      progress = state.downloadProgress,
+      errorMessage = state.updateErrorMessage,
+      needsInstallPermission = state.needsInstallPermission,
+      hasDownloadedApk = state.downloadedApkPath != null,
+      onDismiss = {
+        if (!state.isDownloadingUpdate) viewModel.setUpdateDialogVisible(false)
+      },
+      onDownloadAndInstall = viewModel::downloadAndInstallUpdate,
+      onOpenPermissionOrInstall = viewModel::retryLaunchDownloadedApk,
+    )
+  }
+}
+
+@Composable
+private fun TopBar(
+  hasUpdate: Boolean,
+  onPickPhoto: () -> Unit,
+  onCheckUpdate: () -> Unit,
+  onShowGuide: () -> Unit,
+  onApply: () -> Unit,
+) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 12.dp, vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        text = "DepthClock",
+        color = Color.White,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold,
+      )
+      Text(
+        text = "v${BuildConfig.VERSION_NAME} · Kéo giờ trên ảnh",
+        color = TextMuted,
+        fontSize = 10.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+    IconButton(onClick = onPickPhoto) {
+      Icon(Icons.Rounded.Image, contentDescription = "Chọn ảnh", tint = Color.White)
+    }
+    Box {
+      IconButton(onClick = onCheckUpdate) {
+        Icon(
+          Icons.Rounded.SystemUpdate,
+          contentDescription = "Cập nhật",
+          tint = if (hasUpdate) AccentIce else TextMuted,
+        )
+      }
+      if (hasUpdate) {
+        Box(
+          modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(top = 10.dp, end = 10.dp)
+            .size(8.dp)
+            .background(Color(0xFF34D399), CircleShape),
+        )
+      }
+    }
+    IconButton(onClick = onShowGuide) {
+      Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = "Hướng dẫn One UI", tint = TextMuted)
+    }
+    Spacer(modifier = Modifier.width(2.dp))
+    Button(
+      onClick = onApply,
+      colors = ButtonDefaults.buttonColors(containerColor = AccentIce, contentColor = Color(0xFF062033)),
+      shape = RoundedCornerShape(14.dp),
+      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+      Icon(Icons.Rounded.Wallpaper, contentDescription = null, modifier = Modifier.size(16.dp))
+      Spacer(modifier = Modifier.width(5.dp))
+      Text("Áp dụng", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+  }
+}
+
+@Composable
+private fun PreviewPhoneFrame(
+  state: EditorUiState,
+  dateTime: LocalDateTime,
+  onMoveClock: (Float, Float) -> Unit,
+  onBrushStart: () -> Unit,
+  onBrushMove: (Float, Float) -> Unit,
+  onBrushEnd: () -> Unit,
+  onToggleBrushShortcut: () -> Unit,
+) {
+  val bg = state.backgroundBitmap ?: return
+  val currentMode = state.brushMode
+  val revision = state.renderRevision
+
+  Box(
+    modifier = Modifier
+      .fillMaxHeight()
+      .aspectRatio(1080f / 2340f)
+      .clip(RoundedCornerShape(30.dp))
+      .border(2.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(30.dp))
+      .pointerInput(currentMode) {
+        if (currentMode == BrushMode.MOVE_CLOCK) {
+          detectDragGestures { change, dragAmount ->
+            change.consume()
+            onMoveClock(dragAmount.x / size.width.toFloat(), dragAmount.y / size.height.toFloat())
+          }
+        } else {
+          detectDragGestures(
+            onDragStart = { offset ->
+              onBrushStart()
+              onBrushMove(offset.x / size.width.toFloat(), offset.y / size.height.toFloat())
+            },
+            onDrag = { change, _ ->
+              change.consume()
+              onBrushMove(change.position.x / size.width.toFloat(), change.position.y / size.height.toFloat())
+            },
+            onDragEnd = { onBrushEnd() },
+            onDragCancel = { onBrushEnd() },
+          )
+        }
+      }
+      .pointerInput(currentMode) {
+        if (currentMode != BrushMode.MOVE_CLOCK) {
+          detectTapGestures { offset ->
+            onBrushStart()
+            onBrushMove(offset.x / size.width.toFloat(), offset.y / size.height.toFloat())
+            onBrushEnd()
+          }
+        }
+      },
+  ) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      // Touch revision & dateTime so Compose redraws on brush edits / config changes / minute ticks
+      @Suppress("UNUSED_EXPRESSION")
+      revision
+      @Suppress("UNUSED_EXPRESSION")
+      dateTime
+      drawIntoCanvas { composeCanvas ->
+        DepthClockRenderer.drawScene(
+          canvas = composeCanvas.nativeCanvas,
+          width = size.width.toInt(),
+          height = size.height.toInt(),
+          background = bg,
+          foregroundCutout = state.foregroundCutout,
+          frostedBackdrop = state.frostedBackdrop,
+          maskOverlay = state.maskBitmap,
+          showMaskOverlay = state.showMaskOverlay,
+          config = state.config,
+          dateTime = dateTime,
+        )
+      }
+    }
+
+    // Tiny mode pill inside top-right corner of preview frame
+    Surface(
+      modifier = Modifier
+        .align(Alignment.BottomEnd)
+        .padding(10.dp)
+        .clickable { onToggleBrushShortcut() },
+      color = Color(0xB8090B10),
+      shape = RoundedCornerShape(12.dp),
+      border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Icon(
+          imageVector = if (currentMode == BrushMode.MOVE_CLOCK) Icons.Rounded.OpenWith else Icons.Rounded.Brush,
+          contentDescription = null,
+          tint = AccentIce,
+          modifier = Modifier.size(13.dp),
+        )
+        Text(
+          text = when (currentMode) {
+            BrushMode.MOVE_CLOCK -> "Kéo giờ"
+            BrushMode.KEEP_SUBJECT -> "Cọ giữ"
+            BrushMode.ERASE_SUBJECT -> "Cọ xóa"
+          },
+          color = Color.White,
+          fontSize = 10.sp,
+          fontWeight = FontWeight.Medium,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun TabButton(
+  modifier: Modifier,
+  label: String,
+  icon: ImageVector,
+  selected: Boolean,
+  onClick: () -> Unit,
+) {
+  Surface(
+    modifier = modifier
+      .clip(RoundedCornerShape(12.dp))
+      .clickable(onClick = onClick),
+    color = if (selected) AccentIce.copy(alpha = 0.16f) else Color.Transparent,
+    shape = RoundedCornerShape(12.dp),
+    border = if (selected) BorderStroke(1.dp, AccentIce.copy(alpha = 0.5f)) else null,
+  ) {
+    Column(
+      modifier = Modifier.padding(vertical = 7.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = label,
+        tint = if (selected) AccentIce else TextMuted,
+        modifier = Modifier.size(17.dp),
+      )
+      Spacer(modifier = Modifier.height(2.dp))
+      Text(
+        text = label,
+        color = if (selected) Color.White else TextMuted,
+        fontSize = 11.sp,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        maxLines = 1,
+      )
+    }
+  }
+}
+
+@Composable
+private fun ClockControls(
+  config: ClockConfig,
+  onUpdate: ((ClockConfig) -> ClockConfig) -> Unit,
+  onResetPosition: () -> Unit,
+) {
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState())
+      .padding(horizontal = 16.dp, vertical = 4.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      ClockStyle.entries.forEach { style ->
+        FilterChip(
+          selected = config.clockStyle == style,
+          onClick = { onUpdate { it.copy(clockStyle = style) } },
+          label = { Text(style.label, fontSize = 12.sp) },
+          colors = chipColors(),
+        )
+      }
+    }
+
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      ClockFont.entries.forEach { font ->
+        FilterChip(
+          selected = config.clockFont == font,
+          onClick = { onUpdate { it.copy(clockFont = font) } },
+          label = { Text(font.label, fontSize = 12.sp) },
+          colors = chipColors(),
+        )
+      }
+      FilterChip(
+        selected = config.use24Hour,
+        onClick = { onUpdate { it.copy(use24Hour = !it.use24Hour) } },
+        label = { Text(if (config.use24Hour) "24h" else "12h", fontSize = 12.sp) },
+        colors = chipColors(),
+      )
+    }
+
+    // Color swatches + reset position
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        ColorSwatches.forEach { (hex, _) ->
+          val selected = config.clockColorHex == hex
+          Box(
+            modifier = Modifier
+              .size(28.dp)
+              .clip(CircleShape)
+              .background(Color(hex))
+              .border(
+                width = if (selected) 2.5.dp else 1.dp,
+                color = if (selected) AccentIce else Color.White.copy(alpha = 0.25f),
+                shape = CircleShape,
+              )
+              .clickable { onUpdate { it.copy(clockColorHex = hex) } },
+            contentAlignment = Alignment.Center,
+          ) {
+            if (selected) {
+              Icon(
+                Icons.Rounded.Check,
+                contentDescription = null,
+                tint = if (hex == 0xFF1F2937L) Color.White else Color(0xFF0F172A),
+                modifier = Modifier.size(14.dp),
+              )
+            }
+          }
+        }
+      }
+      TextButton(onClick = onResetPosition, contentPadding = PaddingValues(horizontal = 8.dp)) {
+        Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = AccentIce, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(4.dp))
+        Text("Giữa", color = AccentIce, fontSize = 12.sp)
+      }
+    }
+
+    LabeledSlider(
+      label = "Cỡ chữ",
+      valueText = "${(config.clockSizeFraction * 100).toInt()}%",
+      value = config.clockSizeFraction,
+      range = 0.16f..0.48f,
+      onValueChange = { v -> onUpdate { it.copy(clockSizeFraction = v) } },
+    )
+    LabeledSlider(
+      label = "Chiều cao số (kiểu kính dài)",
+      valueText = String.format("%.2fx", config.clockScaleY),
+      value = config.clockScaleY,
+      range = 0.90f..2.20f,
+      onValueChange = { v -> onUpdate { it.copy(clockScaleY = v) } },
+    )
+    LabeledSlider(
+      label = "Giãn chữ",
+      valueText = String.format("%.2f", config.letterSpacing),
+      value = config.letterSpacing,
+      range = -0.08f..0.16f,
+      onValueChange = { v -> onUpdate { it.copy(letterSpacing = v) } },
+    )
+    LabeledSlider(
+      label = "Ánh kính mờ",
+      valueText = "${(config.glassIntensity * 100).toInt()}%",
+      value = config.glassIntensity,
+      range = 0f..1f,
+      onValueChange = { v -> onUpdate { it.copy(glassIntensity = v) } },
+    )
+    LabeledSlider(
+      label = "Độ rõ / trong suốt",
+      valueText = "${(config.opacity * 100).toInt()}%",
+      value = config.opacity,
+      range = 0.2f..1f,
+      onValueChange = { v -> onUpdate { it.copy(opacity = v) } },
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+  }
+}
+
+@Composable
+private fun DepthControls(
+  state: EditorUiState,
+  onUpdate: ((ClockConfig) -> ClockConfig) -> Unit,
+  onRunAi: () -> Unit,
+  onRunSky: () -> Unit,
+  onSetBrushMode: (BrushMode) -> Unit,
+  onSetBrushSize: (Float) -> Unit,
+  onToggleOverlay: () -> Unit,
+  onUndo: () -> Unit,
+  onClearMask: () -> Unit,
+) {
+  val config = state.config
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState())
+      .padding(horizontal = 16.dp, vertical = 4.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    SwitchRow(
+      label = "Bật hiệu ứng ẩn sau chủ thể",
+      checked = config.depthEnabled,
+      onCheckedChange = { checked -> onUpdate { it.copy(depthEnabled = checked) } },
+    )
+
+    // Primary segmentation triggers
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Button(
+        onClick = onRunAi,
+        enabled = !state.isSegmenting,
+        modifier = Modifier.weight(1f),
+        colors = ButtonDefaults.buttonColors(containerColor = AccentIce, contentColor = Color(0xFF062033)),
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(vertical = 8.dp),
+      ) {
+        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Tự tách AI", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+      }
+      OutlinedButton(
+        onClick = onRunSky,
+        enabled = !state.isSegmenting,
+        modifier = Modifier.weight(1f),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, AccentIce.copy(alpha = 0.6f)),
+        contentPadding = PaddingValues(vertical = 8.dp),
+      ) {
+        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = AccentIce, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Tách trời (Offline)", color = Color.White, fontSize = 12.sp)
+      }
+    }
+
+    // Manual brush row
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      FilterChip(
+        selected = state.brushMode == BrushMode.KEEP_SUBJECT,
+        onClick = {
+          onSetBrushMode(if (state.brushMode == BrushMode.KEEP_SUBJECT) BrushMode.MOVE_CLOCK else BrushMode.KEEP_SUBJECT)
+        },
+        leadingIcon = { Icon(Icons.Rounded.Brush, null, Modifier.size(15.dp)) },
+        label = { Text("Cọ giữ (che giờ)", fontSize = 11.sp) },
+        colors = chipColors(),
+      )
+      FilterChip(
+        selected = state.brushMode == BrushMode.ERASE_SUBJECT,
+        onClick = {
+          onSetBrushMode(if (state.brushMode == BrushMode.ERASE_SUBJECT) BrushMode.MOVE_CLOCK else BrushMode.ERASE_SUBJECT)
+        },
+        leadingIcon = { Icon(Icons.Rounded.CleaningServices, null, Modifier.size(15.dp)) },
+        label = { Text("Cọ xóa (lộ giờ)", fontSize = 11.sp) },
+        colors = chipColors(),
+      )
+      FilterChip(
+        selected = state.showMaskOverlay,
+        onClick = onToggleOverlay,
+        leadingIcon = {
+          Icon(
+            if (state.showMaskOverlay) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+            null,
+            Modifier.size(15.dp),
+          )
+        },
+        label = { Text("Vùng đỏ", fontSize = 11.sp) },
+        colors = chipColors(),
+      )
+      IconButton(onClick = onUndo, enabled = state.canUndoMask) {
+        Icon(
+          Icons.AutoMirrored.Rounded.Undo,
+          contentDescription = "Hoàn tác",
+          tint = if (state.canUndoMask) Color.White else TextMuted.copy(alpha = 0.4f),
+        )
+      }
+      IconButton(onClick = { onUpdate { it.copy(invertMask = !it.invertMask) } }) {
+        Icon(Icons.Rounded.SwapHoriz, contentDescription = "Đảo vùng", tint = if (config.invertMask) AccentIce else Color.White)
+      }
+      IconButton(onClick = onClearMask) {
+        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Xóa vùng che", tint = Color(0xFFFCA5A5))
+      }
+    }
+
+    if (state.brushMode != BrushMode.MOVE_CLOCK) {
+      LabeledSlider(
+        label = "Kích thước cọ tay",
+        valueText = "${(state.brushSizeNorm * 100).toInt()}%",
+        value = state.brushSizeNorm,
+        range = 0.025f..0.16f,
+        onValueChange = onSetBrushSize,
+      )
+    } else {
+      LabeledSlider(
+        label = "Độ nhạy tách trời",
+        valueText = "${(config.maskThreshold * 100).toInt()}%",
+        value = config.maskThreshold,
+        range = 0.10f..0.90f,
+        onValueChange = { v -> onUpdate { it.copy(maskThreshold = v) } },
+      )
+      LabeledSlider(
+        label = "Độ mềm viền",
+        valueText = "${config.maskFeather}px",
+        value = config.maskFeather.toFloat(),
+        range = 0f..6f,
+        onValueChange = { v -> onUpdate { it.copy(maskFeather = v.toInt()) } },
+      )
+    }
+    Spacer(modifier = Modifier.height(6.dp))
+  }
+}
+
+@Composable
+private fun DateControls(
+  config: ClockConfig,
+  onUpdate: ((ClockConfig) -> ClockConfig) -> Unit,
+) {
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState())
+      .padding(horizontal = 16.dp, vertical = 6.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    SwitchRow(
+      label = "Hiển thị ngày dương",
+      checked = config.showDate,
+      onCheckedChange = { checked -> onUpdate { it.copy(showDate = checked) } },
+    )
+    SwitchRow(
+      label = "Kèm lịch âm Việt Nam (vd: 6/2 năm Bính Ngọ)",
+      checked = config.showLunarDate,
+      onCheckedChange = { checked -> onUpdate { it.copy(showLunarDate = checked) } },
+    )
+    SwitchRow(
+      label = "Cho ngày nằm sau chủ thể",
+      checked = config.dateBehindSubject,
+      onCheckedChange = { checked -> onUpdate { it.copy(dateBehindSubject = checked) } },
+    )
+    LabeledSlider(
+      label = "Vị trí ngày (cao / thấp)",
+      valueText = "${(config.dateYFraction * 100).toInt()}%",
+      value = config.dateYFraction,
+      range = 0.03f..0.32f,
+      onValueChange = { v -> onUpdate { it.copy(dateYFraction = v) } },
+    )
+    LabeledSlider(
+      label = "Cỡ chữ ngày",
+      valueText = "${(config.dateScale * 100).toInt()}%",
+      value = config.dateScale,
+      range = 0.75f..1.40f,
+      onValueChange = { v -> onUpdate { it.copy(dateScale = v) } },
+    )
+  }
+}
+
+@Composable
+private fun PresetsControls(
+  presets: List<WallpaperPreset>,
+  onSaveNew: () -> Unit,
+  onApplyPreset: (WallpaperPreset) -> Unit,
+  onDeletePreset: (String) -> Unit,
+) {
+  val context = LocalContext.current
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .padding(horizontal = 16.dp, vertical = 8.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Button(
+      onClick = onSaveNew,
+      modifier = Modifier.fillMaxWidth(),
+      colors = ButtonDefaults.buttonColors(containerColor = CardDark, contentColor = Color.White),
+      shape = RoundedCornerShape(12.dp),
+      border = BorderStroke(1.dp, AccentIce.copy(alpha = 0.45f)),
+    ) {
+      Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = AccentIce, modifier = Modifier.size(18.dp))
+      Spacer(modifier = Modifier.width(8.dp))
+      Text("Lưu cấu hình & ảnh hiện tại thành mẫu", fontSize = 13.sp)
+    }
+
+    if (presets.isEmpty()) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .weight(1f),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = "Chưa có mẫu nào được lưu.\nTùy chỉnh xong bấm nút phía trên để lưu nhanh.",
+          color = TextMuted,
+          fontSize = 12.sp,
+          lineHeight = 18.sp,
+        )
+      }
+    } else {
+      LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        items(presets, key = { it.id }) { preset ->
+          val thumbBitmap = remember(preset.id) {
+            val file = WallpaperStorage.presetThumbnailFile(context, preset)
+            if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+          }
+          Surface(
+            modifier = Modifier
+              .width(88.dp)
+              .height(148.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .clickable { onApplyPreset(preset) },
+            color = CardDark,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+          ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+              if (thumbBitmap != null) {
+                Image(
+                  bitmap = thumbBitmap.asImageBitmap(),
+                  contentDescription = preset.name,
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier.fillMaxSize(),
+                )
+              }
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .align(Alignment.BottomCenter)
+                  .background(
+                    Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000))),
+                  )
+                  .padding(horizontal = 6.dp, vertical = 5.dp),
+              ) {
+                Text(
+                  text = preset.name,
+                  color = Color.White,
+                  fontSize = 10.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              IconButton(
+                onClick = { onDeletePreset(preset.id) },
+                modifier = Modifier
+                  .align(Alignment.TopEnd)
+                  .padding(2.dp)
+                  .size(24.dp)
+                  .background(Color(0x99000000), CircleShape),
+              ) {
+                Icon(
+                  Icons.Rounded.DeleteOutline,
+                  contentDescription = "Xóa",
+                  tint = Color(0xFFFCA5A5),
+                  modifier = Modifier.size(14.dp),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SwitchRow(
+  label: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween,
+  ) {
+    Text(text = label, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+    Switch(
+      checked = checked,
+      onCheckedChange = onCheckedChange,
+      colors = SwitchDefaults.colors(
+        checkedThumbColor = Color(0xFF062033),
+        checkedTrackColor = AccentIce,
+      ),
+    )
+  }
+}
+
+@Composable
+private fun LabeledSlider(
+  label: String,
+  valueText: String,
+  value: Float,
+  range: ClosedFloatingPointRange<Float>,
+  onValueChange: (Float) -> Unit,
+) {
+  Column(modifier = Modifier.fillMaxWidth()) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Text(label, color = TextMuted, fontSize = 12.sp)
+      Text(valueText, color = AccentIce, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+    Slider(
+      value = value.coerceIn(range.start, range.endInclusive),
+      onValueChange = onValueChange,
+      valueRange = range,
+      modifier = Modifier.height(28.dp),
+      colors = SliderDefaults.colors(
+        thumbColor = AccentIce,
+        activeTrackColor = AccentIce,
+        inactiveTrackColor = Color.White.copy(alpha = 0.16f),
+      ),
+    )
+  }
+}
+
+@Composable
+private fun chipColors() = FilterChipDefaults.filterChipColors(
+  containerColor = CardDark,
+  labelColor = Color.White,
+  iconColor = TextMuted,
+  selectedContainerColor = AccentIce.copy(alpha = 0.22f),
+  selectedLabelColor = AccentIce,
+  selectedLeadingIconColor = AccentIce,
+)
+
+@Composable
+private fun OneUiGuideDialog(onDismiss: () -> Unit) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = PanelDark,
+    titleContentColor = Color.White,
+    textContentColor = Color(0xFFE2E8F0),
+    title = { Text("Hướng dẫn cho Samsung Galaxy A35", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("1. Bấm nút \"Áp dụng\" ở góc trên → chọn \"Đặt hình nền\" → chọn \"Màn hình khóa\" (hoặc Cả hai).", fontSize = 13.sp)
+        Text("2. Để không bị trùng 2 đồng hồ trên màn hình khóa Samsung (One UI): nhấn giữ màn hình khóa → chọn kiểu đồng hồ nhỏ nhất/kéo gọn lên góc, hoặc dùng Good Lock → LockStar để ẩn đồng hồ mặc định.", fontSize = 13.sp)
+        Text("3. Khi muốn đổi ảnh khác hoặc kéo lại vị trí giờ: mở DepthClock, chỉnh xong bấm \"Áp dụng\" là hình nền tự cập nhật.", fontSize = 13.sp)
+        Text("4. Mẹo tách đẹp: ảnh người/xe dùng \"Tự tách AI\"; ảnh tòa nhà/đường phố/núi dùng \"Tách trời (Offline)\" rồi lấy \"Cọ giữ / Cọ xóa\" tô lại viền nếu cần.", fontSize = 13.sp)
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Đã hiểu", color = AccentIce, fontWeight = FontWeight.SemiBold)
+      }
+    },
+  )
+}
+
+@Composable
+private fun SavePresetDialog(
+  onDismiss: () -> Unit,
+  onSave: (String) -> Unit,
+) {
+  var name by remember { mutableStateOf("") }
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = PanelDark,
+    titleContentColor = Color.White,
+    title = { Text("Lưu mẫu hình nền", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+    text = {
+      OutlinedTextField(
+        value = name,
+        onValueChange = { name = it },
+        placeholder = { Text("Ví dụ: Phố Sài Gòn sáng") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+      )
+    },
+    confirmButton = {
+      TextButton(onClick = { onSave(name) }) {
+        Text("Lưu", color = AccentIce, fontWeight = FontWeight.SemiBold)
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Hủy", color = TextMuted)
+      }
+    },
+  )
+}
+
+@Composable
+private fun UpdateDialog(
+  info: UpdateInfo,
+  isDownloading: Boolean,
+  progress: Float,
+  errorMessage: String?,
+  needsInstallPermission: Boolean,
+  hasDownloadedApk: Boolean,
+  onDismiss: () -> Unit,
+  onDownloadAndInstall: () -> Unit,
+  onOpenPermissionOrInstall: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = PanelDark,
+    titleContentColor = Color.White,
+    textContentColor = Color(0xFFE2E8F0),
+    title = {
+      Column {
+        Text("Có bản cập nhật mới!", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        val sizeStr = UpdaterUtils.formatMegabytes(info.apkSizeBytes)
+        Text(
+          text = "v${BuildConfig.VERSION_NAME} → v${info.versionName}" + if (sizeStr.isNotEmpty()) " ($sizeStr)" else "",
+          color = AccentIce,
+          fontSize = 12.sp,
+          fontWeight = FontWeight.Medium,
+        )
+      }
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (info.releaseNotes.isNotBlank()) {
+          Text(
+            text = info.releaseNotes,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+          )
+        } else {
+          Text(
+            text = "Bản cập nhật từ GitHub (${AppUpdater.GITHUB_OWNER}/${AppUpdater.GITHUB_REPO}).",
+            fontSize = 13.sp,
+          )
+        }
+
+        if (isDownloading) {
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LinearProgressIndicator(
+              progress = { progress.coerceIn(0f, 1f) },
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(4.dp)),
+              color = AccentIce,
+              trackColor = Color.White.copy(alpha = 0.16f),
+            )
+            Text(
+              text = "Đang tải APK: ${(progress * 100).toInt()}%",
+              color = TextMuted,
+              fontSize = 12.sp,
+            )
+          }
+        }
+
+        if (needsInstallPermission) {
+          Text(
+            text = "Đã tải xong! Anh cần bật quyền \"Cài đặt ứng dụng không xác định\" cho DepthClock để Android cập nhật tự động, rồi quay lại bấm \"Cài đặt ngay\".",
+            color = Color(0xFFFDE68A),
+            fontSize = 12.sp,
+          )
+        }
+
+        if (errorMessage != null) {
+          Text(text = errorMessage, color = Color(0xFFFCA5A5), fontSize = 12.sp)
+        }
+      }
+    },
+    confirmButton = {
+      if (needsInstallPermission) {
+        TextButton(onClick = onOpenPermissionOrInstall) {
+          Text("Mở quyền & Cài đặt", color = AccentIce, fontWeight = FontWeight.SemiBold)
+        }
+      } else if (hasDownloadedApk && !isDownloading && errorMessage == null) {
+        TextButton(onClick = onOpenPermissionOrInstall) {
+          Text("Cài đặt ngay", color = AccentIce, fontWeight = FontWeight.SemiBold)
+        }
+      } else {
+        TextButton(onClick = onDownloadAndInstall, enabled = !isDownloading) {
+          Text(
+            if (isDownloading) "Đang tải..." else "Tải & Cài đặt",
+            color = if (isDownloading) TextMuted else AccentIce,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss, enabled = !isDownloading) {
+        Text("Để sau", color = TextMuted)
+      }
+    },
+  )
+}
+
+private fun launchLiveWallpaperChooser(context: Context) {
+  val component = ComponentName(context, DepthWallpaperService::class.java)
+  val directIntent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
+    putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, component)
+  }
+  val started = runCatching {
+    context.startActivity(directIntent)
+    true
+  }.getOrDefault(false)
+  if (!started) {
+    runCatching {
+      context.startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+    }
+  }
+}

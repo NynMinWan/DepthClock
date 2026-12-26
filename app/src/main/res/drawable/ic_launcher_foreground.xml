@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Tall glass clock silhouette behind towers -->
+    <path
+        android:fillColor="#D9F2FF"
+        android:fillAlpha="0.88"
+        android:pathData="M34,26 C34,23.8 35.8,22 38,22 L46,22 C48.2,22 50,23.8 50,26 L50,58 C50,60.2 48.2,62 46,62 L38,62 C35.8,62 34,60.2 34,58 Z" />
+    <path
+        android:fillColor="#0F2740"
+        android:pathData="M38.5,27 L45.5,27 L45.5,57 L38.5,57 Z" />
+    <path
+        android:fillColor="#D9F2FF"
+        android:fillAlpha="0.88"
+        android:pathData="M58,26 C58,23.8 59.8,22 62,22 L70,22 C72.2,22 74,23.8 74,26 L74,58 C74,60.2 72.2,62 70,62 L62,62 C59.8,62 58,60.2 58,58 Z" />
+    <path
+        android:fillColor="#0F2740"
+        android:pathData="M62.5,27 L69.5,27 L69.5,57 L62.5,57 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,36 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,48 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <!-- Foreground towers overlapping bottom of clock -->
+    <path
+        android:fillColor="#0A192F"
+        android:pathData="M18,44 L38,49 L38,88 L18,88 Z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:fillAlpha="0.45"
+        android:pathData="M18,44 L38,49 L38,51.5 L18,46.5 Z" />
+    <path
+        android:fillColor="#112236"
+        android:pathData="M69,48 L90,43 L90,88 L69,88 Z" />
+    <path
+        android:fillColor="#7DD3FC"
+        android:fillAlpha="0.38"
+        android:pathData="M69,48 L90,43 L90,45.5 L69,50.5 Z" />
+    <path
+        android:fillColor="#090B10"
+        android:pathData="M18,74 L90,74 L90,88 L18,88 Z" />
+</vector>

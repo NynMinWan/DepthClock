@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">DepthClock</string>
+    <string name="wallpaper_label">DepthClock – Đồng hồ chiều sâu</string>
+    <string name="wallpaper_description">Đồng hồ kính mờ chạy thời gian thực ẩn sau chủ thể kèm lịch âm Việt Nam.</string>
+</resources>

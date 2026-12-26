@@ -1,0 +1,311 @@
+package com.depthclock.wallpaper.data
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.net.Uri
+import androidx.exifinterface.media.ExifInterface
+import com.depthclock.wallpaper.model.ClockConfig
+import com.depthclock.wallpaper.model.WallpaperPreset
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Local-only persistence for the active wallpaper background, foreground mask,
+ * clock configuration, and user presets.
+ */
+object WallpaperStorage {
+  const val PREFS_NAME = "depth_clock_prefs"
+  const val KEY_CONFIG_JSON = "active_config_json"
+  const val KEY_VERSION_STAMP = "active_version_stamp"
+  const val KEY_PRESETS_JSON = "saved_presets_json"
+  const val ACTION_RELOAD_WALLPAPER = "com.depthclock.wallpaper.ACTION_RELOAD_WALLPAPER"
+
+  private const val ACTIVE_BG_FILE = "active_bg.jpg"
+  private const val ACTIVE_MASK_FILE = "active_mask.png"
+  private const val PRESETS_DIR = "presets"
+
+  private val json = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+  }
+
+  fun loadConfig(context: Context): ClockConfig {
+    val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .getString(KEY_CONFIG_JSON, null) ?: return ClockConfig()
+    return runCatching { json.decodeFromString<ClockConfig>(raw) }.getOrDefault(ClockConfig())
+  }
+
+  fun saveConfig(context: Context, config: ClockConfig, notifyWallpaper: Boolean = true) {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    prefs.edit()
+      .putString(KEY_CONFIG_JSON, json.encodeToString(config))
+      .putLong(KEY_VERSION_STAMP, System.currentTimeMillis())
+      .apply()
+    if (notifyWallpaper) broadcastReload(context)
+  }
+
+  fun saveActiveLayers(
+    context: Context,
+    background: Bitmap,
+    mask: Bitmap,
+    config: ClockConfig,
+    notifyWallpaper: Boolean = true,
+  ) {
+    val bgFile = File(context.filesDir, ACTIVE_BG_FILE)
+    val maskFile = File(context.filesDir, ACTIVE_MASK_FILE)
+    writeJpeg(background, bgFile, 92)
+    writePng(mask, maskFile)
+    saveConfig(context, config, notifyWallpaper = notifyWallpaper)
+  }
+
+  fun loadActiveLayers(context: Context): Pair<Bitmap, Bitmap> {
+    val bgFile = File(context.filesDir, ACTIVE_BG_FILE)
+    val maskFile = File(context.filesDir, ACTIVE_MASK_FILE)
+    if (bgFile.exists() && maskFile.exists()) {
+      val bg = BitmapFactory.decodeFile(bgFile.absolutePath)
+      val mask = BitmapFactory.decodeFile(maskFile.absolutePath)
+      if (bg != null && mask != null) {
+        return ensureMutableArgb(bg) to ensureMutableArgb(mask)
+      }
+    }
+    val sample = SampleSceneGenerator.create(1080, 2340)
+    saveActiveLayers(context, sample.background, sample.foregroundMask, loadConfig(context), notifyWallpaper = false)
+    return sample.background to sample.foregroundMask
+  }
+
+  fun broadcastReload(context: Context) {
+    val intent = Intent(ACTION_RELOAD_WALLPAPER).setPackage(context.packageName)
+    context.sendBroadcast(intent)
+  }
+
+  fun loadPresets(context: Context): List<WallpaperPreset> {
+    val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .getString(KEY_PRESETS_JSON, null) ?: return emptyList()
+    return runCatching { json.decodeFromString<List<WallpaperPreset>>(raw) }.getOrDefault(emptyList())
+  }
+
+  fun savePreset(
+    context: Context,
+    name: String,
+    background: Bitmap,
+    mask: Bitmap,
+    thumbnail: Bitmap,
+    config: ClockConfig,
+  ): WallpaperPreset {
+    val dir = File(context.filesDir, PRESETS_DIR).apply { mkdirs() }
+    val id = UUID.randomUUID().toString().take(8)
+    val bgFile = File(dir, "${id}_bg.jpg")
+    val maskFile = File(dir, "${id}_mask.png")
+    val thumbFile = File(dir, "${id}_thumb.jpg")
+    writeJpeg(background, bgFile, 90)
+    writePng(mask, maskFile)
+    writeJpeg(thumbnail, thumbFile, 84)
+
+    val preset = WallpaperPreset(
+      id = id,
+      name = name.ifBlank { "Mẫu mới" },
+      config = config,
+      bgFileName = bgFile.name,
+      maskFileName = maskFile.name,
+      thumbFileName = thumbFile.name,
+      createdAtMillis = System.currentTimeMillis(),
+    )
+    val updated = listOf(preset) + loadPresets(context)
+    persistPresets(context, updated)
+    return preset
+  }
+
+  fun loadPresetBitmaps(context: Context, preset: WallpaperPreset): Pair<Bitmap, Bitmap>? {
+    val dir = File(context.filesDir, PRESETS_DIR)
+    val bgFile = File(dir, preset.bgFileName)
+    val maskFile = File(dir, preset.maskFileName)
+    if (!bgFile.exists() || !maskFile.exists()) return null
+    val bg = BitmapFactory.decodeFile(bgFile.absolutePath) ?: return null
+    val mask = BitmapFactory.decodeFile(maskFile.absolutePath) ?: return null
+    return ensureMutableArgb(bg) to ensureMutableArgb(mask)
+  }
+
+  fun presetThumbnailFile(context: Context, preset: WallpaperPreset): File {
+    return File(File(context.filesDir, PRESETS_DIR), preset.thumbFileName)
+  }
+
+  fun deletePreset(context: Context, presetId: String) {
+    val dir = File(context.filesDir, PRESETS_DIR)
+    val existing = loadPresets(context)
+    val target = existing.firstOrNull { it.id == presetId }
+    if (target != null) {
+      File(dir, target.bgFileName).delete()
+      File(dir, target.maskFileName).delete()
+      File(dir, target.thumbFileName).delete()
+    }
+    persistPresets(context, existing.filterNot { it.id == presetId })
+  }
+
+  private fun persistPresets(context: Context, list: List<WallpaperPreset>) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .putString(KEY_PRESETS_JSON, json.encodeToString(list))
+      .apply()
+  }
+
+  /**
+   * Decodes a user-selected image with EXIF orientation applied and center-crops
+   * it to the phone's target portrait resolution (default 1080×2340 for Galaxy A35).
+   */
+  fun decodeAndCropFromUri(
+    context: Context,
+    uri: Uri,
+    targetWidth: Int = 1080,
+    targetHeight: Int = 2340,
+  ): Bitmap {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+      BitmapFactory.decodeStream(stream, null, bounds)
+    } ?: throw IllegalStateException("Không mở được ảnh đã chọn.")
+
+    var sampleSize = 1
+    while (
+      bounds.outWidth / sampleSize > targetWidth * 2 &&
+      bounds.outHeight / sampleSize > targetHeight * 2
+    ) {
+      sampleSize *= 2
+    }
+
+    val decodeOpts = BitmapFactory.Options().apply {
+      inSampleSize = sampleSize
+      inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+      BitmapFactory.decodeStream(stream, null, decodeOpts)
+    } ?: throw IllegalStateException("Không đọc được dữ liệu ảnh.")
+
+    val rotation = runCatching {
+      context.contentResolver.openInputStream(uri)?.use { stream ->
+        when (ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+          ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+          ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+          ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+          else -> 0f
+        }
+      } ?: 0f
+    }.getOrDefault(0f)
+
+    val oriented = if (rotation != 0f) {
+      val matrix = Matrix().apply { postRotate(rotation) }
+      val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+      if (rotated !== raw) raw.recycle()
+      rotated
+    } else {
+      raw
+    }
+
+    val cropped = centerCropBitmap(oriented, targetWidth, targetHeight)
+    if (cropped !== oriented) oriented.recycle()
+    return cropped
+  }
+
+  fun centerCropBitmap(src: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
+    val scale = max(
+      targetWidth.toFloat() / src.width.toFloat(),
+      targetHeight.toFloat() / src.height.toFloat(),
+    )
+    val scaledW = src.width * scale
+    val scaledH = src.height * scale
+    val dx = (targetWidth - scaledW) * 0.5f
+    val dy = (targetHeight - scaledH) * 0.5f
+
+    val out = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val matrix = Matrix().apply {
+      postScale(scale, scale)
+      postTranslate(dx, dy)
+    }
+    canvas.drawBitmap(src, matrix, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+    return out
+  }
+
+  /**
+   * Pre-composites the foreground cutout bitmap (background masked by alpha mask)
+   * so the Live Wallpaper renders smoothly with a single drawBitmap call.
+   */
+  fun buildForegroundCutout(background: Bitmap, mask: Bitmap, invertMask: Boolean = false): Bitmap {
+    val w = background.width
+    val h = background.height
+    val scaledMask = if (mask.width != w || mask.height != h) {
+      Bitmap.createScaledBitmap(mask, w, h, true)
+    } else {
+      mask
+    }
+    val finalMask = if (invertMask) {
+      val pixels = IntArray(w * h)
+      scaledMask.getPixels(pixels, 0, w, 0, 0, w, h)
+      for (i in pixels.indices) {
+        val a = 255 - ((pixels[i] ushr 24) and 0xFF)
+        pixels[i] = (a shl 24) or 0x00FFFFFF
+      }
+      Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+    } else {
+      scaledMask
+    }
+
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    canvas.drawBitmap(background, 0f, 0f, null)
+    val xferPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    }
+    canvas.drawBitmap(finalMask, 0f, 0f, xferPaint)
+    if (finalMask !== scaledMask) finalMask.recycle()
+    if (scaledMask !== mask) scaledMask.recycle()
+    return out
+  }
+
+  /** Creates a soft low-res copy of the background for realistic frosted glass refraction inside digits. */
+  fun buildFrostedBackdrop(background: Bitmap): Bitmap {
+    val downW = max(32, min(144, background.width / 8))
+    val downH = max(64, min(312, background.height / 8))
+    val small = Bitmap.createScaledBitmap(background, downW, downH, true)
+    return Bitmap.createScaledBitmap(small, background.width, background.height, true).also {
+      if (small !== it) small.recycle()
+    }
+  }
+
+  fun ensureMutableArgb(src: Bitmap): Bitmap {
+    return if (src.config == Bitmap.Config.ARGB_8888 && src.isMutable) src
+    else src.copy(Bitmap.Config.ARGB_8888, true)
+  }
+
+  private fun writeJpeg(bitmap: Bitmap, file: File, quality: Int) {
+    val tmp = File(file.parentFile, "${file.name}.tmp")
+    FileOutputStream(tmp).use { out ->
+      bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+    }
+    if (!tmp.renameTo(file)) {
+      tmp.copyTo(file, overwrite = true)
+      tmp.delete()
+    }
+  }
+
+  private fun writePng(bitmap: Bitmap, file: File) {
+    val tmp = File(file.parentFile, "${file.name}.tmp")
+    FileOutputStream(tmp).use { out ->
+      bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+    }
+    if (!tmp.renameTo(file)) {
+      tmp.copyTo(file, overwrite = true)
+      tmp.delete()
+    }
+  }
+}
