@@ -445,6 +445,7 @@ private fun PreviewPhoneFrame(
   val bg = state.backgroundBitmap ?: return
   val currentMode = state.brushMode
   val revision = state.renderRevision
+  val context = LocalContext.current
 
   Box(
     modifier = Modifier
@@ -501,6 +502,7 @@ private fun PreviewPhoneFrame(
           showMaskOverlay = state.showMaskOverlay,
           config = state.config,
           dateTime = dateTime,
+          context = context,
         )
       }
     }
@@ -675,7 +677,7 @@ private fun ClockControls(
       label = "Cỡ chữ",
       valueText = "${(config.clockSizeFraction * 100).toInt()}%",
       value = config.clockSizeFraction,
-      range = 0.16f..0.48f,
+      range = 0.18f..0.52f,
       onValueChange = { v -> onUpdate { it.copy(clockSizeFraction = v) } },
     )
     LabeledSlider(

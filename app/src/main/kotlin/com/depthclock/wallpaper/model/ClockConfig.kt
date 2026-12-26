@@ -12,10 +12,11 @@ enum class ClockStyle(val label: String) {
 
 @Serializable
 enum class ClockFont(val label: String) {
-  CONDENSED("Cao hẹp"),
-  BOLD_SANS("Đậm"),
-  CLEAN_SANS("Hiện đại"),
-  SERIF("Cổ điển"),
+  CONDENSED("Big Clock"),
+  BOLD_SANS("Kính tròn"),
+  CLEAN_SANS("Siêu cao"),
+  SERIF("Đậm nét"),
+  POSTER("Poster"),
 }
 
 @Serializable
@@ -23,17 +24,17 @@ data class ClockConfig(
   val clockStyle: ClockStyle = ClockStyle.LIQUID_GLASS,
   val clockFont: ClockFont = ClockFont.CONDENSED,
   val clockXFraction: Float = 0.50f,
-  val clockYFraction: Float = 0.25f,
-  val clockSizeFraction: Float = 0.35f,
-  val clockScaleY: Float = 1.62f,
-  val letterSpacing: Float = -0.03f,
-  val opacity: Float = 0.90f,
-  val glassIntensity: Float = 0.80f,
+  val clockYFraction: Float = 0.255f,
+  val clockSizeFraction: Float = 0.44f,
+  val clockScaleY: Float = 1.60f,
+  val letterSpacing: Float = -0.02f,
+  val opacity: Float = 0.94f,
+  val glassIntensity: Float = 0.86f,
   val clockColorHex: Long = 0xFFFFFFFFL,
   val use24Hour: Boolean = true,
   val showDate: Boolean = true,
   val showLunarDate: Boolean = true,
-  val dateYFraction: Float = 0.055f,
+  val dateYFraction: Float = 0.052f,
   val dateScale: Float = 1.0f,
   val dateBehindSubject: Boolean = false,
   val depthEnabled: Boolean = true,

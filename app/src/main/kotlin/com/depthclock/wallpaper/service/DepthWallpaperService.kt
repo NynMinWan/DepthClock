@@ -183,6 +183,7 @@ class DepthWallpaperService : WallpaperService() {
             showMaskOverlay = false,
             config = config,
             dateTime = LocalDateTime.now(),
+            context = this@DepthWallpaperService,
           )
         }
       } finally {

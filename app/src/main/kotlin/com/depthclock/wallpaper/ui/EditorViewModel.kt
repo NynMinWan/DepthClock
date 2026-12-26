@@ -535,6 +535,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
           showMaskOverlay = false,
           config = state.config,
           dateTime = LocalDateTime.now(),
+          context = app,
         )
         WallpaperStorage.savePreset(app, name.trim(), bg, mask, thumb, state.config)
         thumb.recycle()
