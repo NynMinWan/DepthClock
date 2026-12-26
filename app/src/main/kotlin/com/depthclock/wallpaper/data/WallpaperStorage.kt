@@ -38,6 +38,9 @@ object WallpaperStorage {
   private const val ACTIVE_MASK_FILE = "active_mask.png"
   private const val CUSTOM_FONT_FILE = "custom_clock_font.ttf"
   private const val PRESETS_DIR = "presets"
+  private const val KEY_ACTIVE_PRESET_ID = "active_preset_id"
+  private const val KEY_HAS_SET_WALLPAPER = "has_set_wallpaper_once"
+  const val ACTION_CYCLE_PRESET = "com.depthclock.wallpaper.ACTION_CYCLE_PRESET"
 
   private val json = Json {
     ignoreUnknownKeys = true
@@ -179,6 +182,48 @@ object WallpaperStorage {
 
   fun presetThumbnailFile(context: Context, preset: WallpaperPreset): File {
     return File(File(context.filesDir, PRESETS_DIR), preset.thumbFileName)
+  }
+
+  fun markWallpaperSetOnce(context: Context) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .putBoolean(KEY_HAS_SET_WALLPAPER, true)
+      .apply()
+  }
+
+  fun hasSetWallpaperOnce(context: Context): Boolean {
+    return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .getBoolean(KEY_HAS_SET_WALLPAPER, false)
+  }
+
+  fun getActivePresetId(context: Context): String? {
+    return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .getString(KEY_ACTIVE_PRESET_ID, null)
+  }
+
+  fun setActivePresetId(context: Context, id: String?) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .putString(KEY_ACTIVE_PRESET_ID, id)
+      .apply()
+  }
+
+  /**
+   * Instantly swaps active wallpaper layers to the next saved preset and notifies
+   * DepthWallpaperService so the lock screen refreshes in place without opening the app.
+   */
+  fun cycleToNextPreset(context: Context): WallpaperPreset? {
+    val presets = loadPresets(context)
+    if (presets.isEmpty()) return null
+    val currentId = getActivePresetId(context)
+    val currentIndex = presets.indexOfFirst { it.id == currentId }
+    val next = presets[(currentIndex + 1) % presets.size]
+    val (bg, mask) = loadPresetBitmaps(context, next) ?: return null
+    saveActiveLayers(context, bg, mask, next.config, notifyWallpaper = true)
+    setActivePresetId(context, next.id)
+    bg.recycle()
+    mask.recycle()
+    return next
   }
 
   fun deletePreset(context: Context, presetId: String) {

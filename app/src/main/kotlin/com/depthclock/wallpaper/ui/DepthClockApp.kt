@@ -201,8 +201,11 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
       },
       onShowGuide = { viewModel.setGuideDialogVisible(true) },
       onApply = {
-        viewModel.persistForWallpaper {
-          launchLiveWallpaperChooser(context)
+        viewModel.persistForWallpaper { alreadyActive ->
+          if (!alreadyActive) {
+            viewModel.markWallpaperPickerOpened()
+            launchLiveWallpaperChooser(context)
+          }
         }
       },
     )
@@ -355,7 +358,7 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
             EditorTab.PRESETS -> PresetsControls(
               presets = state.presets,
               onSaveNew = { viewModel.setSavePresetDialogVisible(true) },
-              onApplyPreset = viewModel::applyPreset,
+              onApplyPreset = viewModel::applyPresetAndPush,
               onDeletePreset = viewModel::deletePreset,
             )
           }
@@ -365,7 +368,14 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
   }
 
   if (state.showGuideDialog) {
-    OneUiGuideDialog(onDismiss = { viewModel.setGuideDialogVisible(false) })
+    OneUiGuideDialog(
+      onDismiss = { viewModel.setGuideDialogVisible(false) },
+      onOpenSystemPicker = {
+        viewModel.setGuideDialogVisible(false)
+        viewModel.markWallpaperPickerOpened()
+        launchLiveWallpaperChooser(context)
+      },
+    )
   }
 
   if (state.showSavePresetDialog) {
@@ -1322,7 +1332,10 @@ private fun chipColors() = FilterChipDefaults.filterChipColors(
 )
 
 @Composable
-private fun OneUiGuideDialog(onDismiss: () -> Unit) {
+private fun OneUiGuideDialog(
+  onDismiss: () -> Unit,
+  onOpenSystemPicker: () -> Unit,
+) {
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = PanelDark,
@@ -1331,15 +1344,19 @@ private fun OneUiGuideDialog(onDismiss: () -> Unit) {
     title = { Text("Hướng dẫn cho Samsung Galaxy A35", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("1. Bấm nút \"Áp dụng\" ở góc trên → chọn \"Đặt hình nền\" → chọn \"Màn hình khóa\" (hoặc Cả hai).", fontSize = 13.sp)
-        Text("2. Ẩn đồng hồ mặc định trên Samsung A35 (One UI) để không bị trùng 2 đồng hồ:\n   • Cách 1 (sạch nhất): mở Galaxy Store tải \"Good Lock\" → cài module \"LockStar\" → nhấn giữ màn hình khóa → bấm nút xóa/ẩn đồng hồ mặc định của Samsung.\n   • Cách 2 (không cài Good Lock): nhấn giữ màn hình khóa → chọn kiểu đồng hồ gọn/nhỏ nhất kéo xuống góc hoặc tắt bớt ngày âm mặc định trong Cài đặt → Màn hình khóa & AOD → Hiển thị lịch âm.", fontSize = 13.sp)
-        Text("3. Né biểu tượng ổ khóa trên A35: trong tab \"Ngày/Âm\", kéo \"Vị trí ngày\" khoảng 9–11% (dưới icon ổ khóa mờ trong khung xem trước).", fontSize = 13.sp)
-        Text("4. Mẹo tách đẹp: ảnh người/chân dung app đã tự chạy \"Tự tách AI (ML Kit)\"; ảnh tòa nhà/bầu trời dùng \"Tách trời (Offline)\" rồi lấy \"Cọ giữ / Cọ xóa\" tô lại viền nếu cần.", fontSize = 13.sp)
+        Text("1. Đổi nền siêu nhanh (sau lần đặt đầu tiên): bấm bất kỳ mẫu nào trong tab \"Mẫu\" là màn khóa đổi ngay lập tức — không cần mở lại bộ chọn của Samsung!", fontSize = 13.sp)
+        Text("2. Đổi nền không cần mở app: kéo thanh trạng thái xuống → bấm dấu (+) thêm ô \"Đổi nền Depth\" vào Quick Settings. Mỗi lần bấm sẽ tự chuyển sang mẫu tiếp theo! (Hoặc nhấn giữ icon DepthClock → \"Đổi nền nhanh\".)", fontSize = 13.sp)
+        Text("3. Nếu đổi máy/gỡ đặt lại hình nền, bấm nút \"Đặt lại hình nền\" bên dưới để mở lại bộ chọn Live Wallpaper của Samsung.", fontSize = 13.sp)
       }
     },
     confirmButton = {
       TextButton(onClick = onDismiss) {
         Text("Đã hiểu", color = AccentIce, fontWeight = FontWeight.SemiBold)
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onOpenSystemPicker) {
+        Text("Đặt lại hình nền", color = TextMuted)
       }
     },
   )

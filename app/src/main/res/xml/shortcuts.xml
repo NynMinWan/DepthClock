@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="cycle_preset"
+        android:shortcutLongLabel="@string/shortcut_cycle_long"
+        android:shortcutShortLabel="@string/shortcut_cycle_short">
+        <intent
+            android:action="com.depthclock.wallpaper.ACTION_CYCLE_PRESET"
+            android:targetClass="com.depthclock.wallpaper.MainActivity"
+            android:targetPackage="com.depthclock.wallpaper" />
+    </shortcut>
+</shortcuts>

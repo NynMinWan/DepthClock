@@ -2,4 +2,7 @@
     <string name="app_name">DepthClock</string>
     <string name="wallpaper_label">DepthClock – Đồng hồ chiều sâu</string>
     <string name="wallpaper_description">Đồng hồ kính mờ chạy thời gian thực ẩn sau chủ thể kèm lịch âm Việt Nam.</string>
+    <string name="tile_cycle_label">Đổi nền Depth</string>
+    <string name="shortcut_cycle_short">Đổi nền nhanh</string>
+    <string name="shortcut_cycle_long">Chuyển sang mẫu DepthClock kế tiếp</string>
 </resources>

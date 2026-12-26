@@ -683,17 +683,60 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
-  fun persistForWallpaper(onReady: () -> Unit) {
+  fun persistForWallpaper(onReady: (alreadyActive: Boolean) -> Unit) {
     val state = _uiState.value
     val bg = state.backgroundBitmap ?: return
     val mask = state.maskBitmap ?: return
     viewModelScope.launch {
       val app = getApplication<Application>()
-      withContext(Dispatchers.IO) {
+      val alreadyActive = withContext(Dispatchers.IO) {
         WallpaperStorage.saveActiveLayers(app, bg, mask, state.config, notifyWallpaper = true)
+        val isHomeActive = runCatching {
+          android.app.WallpaperManager.getInstance(app).wallpaperInfo?.packageName == app.packageName
+        }.getOrDefault(false)
+        isHomeActive || WallpaperStorage.hasSetWallpaperOnce(app)
       }
-      _uiState.update { it.copy(statusMessage = "Đã lưu & đồng bộ cho Live Wallpaper.") }
-      onReady()
+      _uiState.update {
+        it.copy(
+          statusMessage = if (alreadyActive) "Đã đổi nền khóa ngay lập tức!" else "Đang mở chọn hình nền...",
+        )
+      }
+      onReady(alreadyActive)
+    }
+  }
+
+  fun markWallpaperPickerOpened() {
+    WallpaperStorage.markWallpaperSetOnce(getApplication())
+  }
+
+  fun applyPresetAndPush(preset: WallpaperPreset) {
+    viewModelScope.launch {
+      val app = getApplication<Application>()
+      val loaded = withContext(Dispatchers.IO) {
+        val (bg, mask) = WallpaperStorage.loadPresetBitmaps(app, preset) ?: return@withContext null
+        WallpaperStorage.saveActiveLayers(app, bg, mask, preset.config, notifyWallpaper = true)
+        WallpaperStorage.setActivePresetId(app, preset.id)
+        val fg = WallpaperStorage.buildForegroundCutout(bg, mask, preset.config.invertMask)
+        val frost = WallpaperStorage.buildFrostedBackdrop(bg)
+        val palette = computePalette(bg)
+        Triple(bg, mask, Triple(fg, frost, palette))
+      } ?: run {
+        _uiState.update { it.copy(statusMessage = "Không tìm thấy file ảnh của mẫu này.") }
+        return@launch
+      }
+      clearUndoStack()
+      _uiState.update {
+        it.copy(
+          config = preset.config,
+          backgroundBitmap = loaded.first,
+          maskBitmap = loaded.second,
+          foregroundCutout = loaded.third.first,
+          frostedBackdrop = loaded.third.second,
+          extractedPalette = loaded.third.third,
+          renderRevision = it.renderRevision + 1,
+          statusMessage = "Đã đổi ngay sang mẫu \"${preset.name}\"!",
+        )
+      }
     }
   }
 
@@ -722,7 +765,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
           dateTime = LocalDateTime.now(),
           context = app,
         )
-        WallpaperStorage.savePreset(app, name.trim(), bg, mask, thumb, state.config)
+        val created = WallpaperStorage.savePreset(app, name.trim(), bg, mask, thumb, state.config)
+        WallpaperStorage.setActivePresetId(app, created.id)
         thumb.recycle()
         WallpaperStorage.loadPresets(app)
       }
