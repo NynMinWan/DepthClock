@@ -8,6 +8,18 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -102,17 +114,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.depthclock.wallpaper.BuildConfig
+import com.depthclock.wallpaper.R
 import com.depthclock.wallpaper.data.WallpaperStorage
 import com.depthclock.wallpaper.model.ClockConfig
 import com.depthclock.wallpaper.model.ClockFont
@@ -179,6 +194,19 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
     }
   }
 
+  // Smooth 120Hz launch splash + staggered editor entrance animation
+  var showSplash by remember { mutableStateOf(true) }
+  val uiReveal = remember { Animatable(0f) }
+  LaunchedEffect(Unit) {
+    delay(1150L)
+    showSplash = false
+    uiReveal.animateTo(
+      targetValue = 1f,
+      animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+    )
+  }
+
+  Box(modifier = Modifier.fillMaxSize().background(BgDark)) {
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -186,7 +214,14 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
       .statusBarsPadding()
       .navigationBarsPadding(),
   ) {
-    // 1. Top Toolbar
+    // 1. Top Toolbar (slides softly down on reveal)
+    Box(
+      modifier = Modifier.graphicsLayer {
+        val p = uiReveal.value
+        alpha = p
+        translationY = (1f - p) * -44f
+      },
+    ) {
     TopBar(
       hasUpdate = state.availableUpdate != null,
       onPickPhoto = {
@@ -209,13 +244,21 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
         }
       },
     )
+    }
 
-    // 2. Central interactive 19.5:9 Preview
+    // 2. Central interactive 19.5:9 Preview (scales gently into place)
     Box(
       modifier = Modifier
         .weight(1f)
         .fillMaxWidth()
-        .padding(horizontal = 20.dp, vertical = 6.dp),
+        .padding(horizontal = 20.dp, vertical = 6.dp)
+        .graphicsLayer {
+          val p = uiReveal.value
+          alpha = p
+          val s = 0.90f + 0.10f * p
+          scaleX = s
+          scaleY = s
+        },
       contentAlignment = Alignment.Center,
     ) {
       if (state.isLoading || state.backgroundBitmap == null) {
@@ -284,11 +327,16 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
       }
     }
 
-    // 3. Bottom Control Panel
+    // 3. Bottom Control Panel (glides up smoothly on reveal)
     Surface(
       modifier = Modifier
         .fillMaxWidth()
-        .height(274.dp),
+        .height(274.dp)
+        .graphicsLayer {
+          val p = uiReveal.value
+          alpha = p
+          translationY = (1f - p) * 90f
+        },
       color = PanelDark,
       shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
       border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
@@ -400,6 +448,130 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
       onDownloadAndInstall = viewModel::downloadAndInstallUpdate,
       onOpenPermissionOrInstall = viewModel::retryLaunchDownloadedApk,
     )
+  }
+
+  // Sleek Liquid Glass Winter Splash Overlay (tap anywhere to skip immediately)
+  AnimatedVisibility(
+    visible = showSplash,
+    exit = fadeOut(tween(420, easing = FastOutSlowInEasing)) +
+      scaleOut(targetScale = 1.08f, animationSpec = tween(420, easing = FastOutSlowInEasing)),
+  ) {
+    WinterLaunchSplash(onSkip = { showSplash = false })
+  }
+  } // End outer Box
+}
+
+@Composable
+private fun WinterLaunchSplash(onSkip: () -> Unit) {
+  val avatarScale = remember { Animatable(0.68f) }
+  val avatarAlpha = remember { Animatable(0f) }
+  val textAlpha = remember { Animatable(0f) }
+  val textOffset = remember { Animatable(28f) }
+
+  val infinite = rememberInfiniteTransition(label = "ring")
+  val ringAngle by infinite.animateFloat(
+    initialValue = 0f,
+    targetValue = 360f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(durationMillis = 2800, easing = LinearEasing),
+    ),
+    label = "ring_angle",
+  )
+
+  LaunchedEffect(Unit) {
+    avatarAlpha.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+    avatarScale.animateTo(
+      1f,
+      spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+    )
+  }
+  LaunchedEffect(Unit) {
+    delay(220L)
+    textAlpha.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+  }
+  LaunchedEffect(Unit) {
+    delay(220L)
+    textOffset.animateTo(0f, tween(440, easing = FastOutSlowInEasing))
+  }
+
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(
+        Brush.radialGradient(
+          colors = listOf(Color(0xFF282438), Color(0xFF10131C), Color(0xFF07090D)),
+          radius = 950f,
+        ),
+      )
+      .clickable(onClick = onSkip),
+    contentAlignment = Alignment.Center,
+  ) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+      // Glowing spinning ring around Winter avatar
+      Box(
+        modifier = Modifier
+          .size(152.dp)
+          .graphicsLayer {
+            alpha = avatarAlpha.value
+            scaleX = avatarScale.value
+            scaleY = avatarScale.value
+          },
+        contentAlignment = Alignment.Center,
+      ) {
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { rotationZ = ringAngle }
+            .border(
+              width = 3.dp,
+              brush = Brush.sweepGradient(
+                listOf(
+                  Color(0xFFFFF3CD),
+                  Color(0xFF7DD3FC),
+                  Color(0xFFFFD6E7),
+                  Color(0xFFFFF3CD),
+                ),
+              ),
+              shape = CircleShape,
+            ),
+        )
+        Image(
+          painter = painterResource(id = R.drawable.ic_winter_photo),
+          contentDescription = "DepthClock",
+          contentScale = ContentScale.Crop,
+          modifier = Modifier
+            .size(134.dp)
+            .clip(CircleShape)
+            .border(1.5.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+        )
+      }
+
+      Spacer(modifier = Modifier.height(22.dp))
+
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.graphicsLayer {
+          alpha = textAlpha.value
+          translationY = textOffset.value
+        },
+      ) {
+        Text(
+          text = "DepthClock",
+          color = Color.White,
+          fontSize = 28.sp,
+          fontWeight = FontWeight.Bold,
+          letterSpacing = 0.5.sp,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+          text = "Liquid Glass · Winter Edition",
+          color = Color(0xFFFFF3CD).copy(alpha = 0.86f),
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Medium,
+          letterSpacing = 0.8.sp,
+        )
+      }
+    }
   }
 }
 
