@@ -181,8 +181,9 @@ object DepthClockRenderer {
     if (measured > maxWidth && measured > 0f) {
       paint.textSize = baseSize * (maxWidth / measured)
     }
-    val y = height * config.dateYFraction.coerceIn(0.025f, 0.40f) + paint.textSize * 0.85f
-    canvas.drawText(text, width * 0.5f, y, paint)
+    val y = height * config.dateYFraction.coerceIn(0.025f, 0.88f) + paint.textSize * 0.85f
+    val x = width * config.dateXFraction.coerceIn(0.18f, 0.82f)
+    canvas.drawText(text, x, y, paint)
   }
 
   private fun drawClock(

@@ -34,6 +34,7 @@ data class ClockConfig(
   val use24Hour: Boolean = true,
   val showDate: Boolean = true,
   val showLunarDate: Boolean = true,
+  val dateXFraction: Float = 0.50f,
   val dateYFraction: Float = 0.095f,
   val dateScale: Float = 1.0f,
   val dateBehindSubject: Boolean = false,

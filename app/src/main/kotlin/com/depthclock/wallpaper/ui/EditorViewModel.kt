@@ -32,6 +32,7 @@ import kotlin.math.min
 
 enum class BrushMode {
   MOVE_CLOCK,
+  MOVE_DATE,
   MOVE_PHOTO,
   KEEP_SUBJECT,
   ERASE_SUBJECT,
@@ -57,6 +58,7 @@ data class EditorUiState(
   val brushMode: BrushMode = BrushMode.MOVE_CLOCK,
   val brushSizeNorm: Float = 0.065f,
   val showMaskOverlay: Boolean = false,
+  val showSafeGuide: Boolean = true,
   val canUndoMask: Boolean = false,
   val presets: List<WallpaperPreset> = emptyList(),
   val extractedPalette: List<Long> = emptyList(),
@@ -149,6 +151,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
   fun toggleMaskOverlay() {
     _uiState.update { it.copy(showMaskOverlay = !it.showMaskOverlay) }
+  }
+
+  fun toggleSafeGuide() {
+    _uiState.update { it.copy(showSafeGuide = !it.showSafeGuide) }
   }
 
   fun setGuideDialogVisible(visible: Boolean) {
@@ -314,6 +320,23 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
   fun resetClockPosition() {
     updateConfig { it.copy(clockXFraction = 0.50f, clockYFraction = 0.305f) }
+  }
+
+  fun moveDateBy(dxNorm: Float, dyNorm: Float) {
+    _uiState.update { state ->
+      val cfg = state.config
+      state.copy(
+        config = cfg.copy(
+          dateXFraction = (cfg.dateXFraction + dxNorm).coerceIn(0.20f, 0.80f),
+          dateYFraction = (cfg.dateYFraction + dyNorm).coerceIn(0.03f, 0.85f),
+        ),
+        renderRevision = state.renderRevision + 1,
+      )
+    }
+  }
+
+  fun resetDatePosition() {
+    updateConfig { it.copy(dateXFraction = 0.50f, dateYFraction = 0.095f) }
   }
 
   fun transformPhoto(zoomChange: Float, panXNorm: Float, panYNorm: Float) {

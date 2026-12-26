@@ -52,6 +52,8 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
@@ -211,13 +213,16 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
           state = state,
           dateTime = now,
           onMoveClock = viewModel::moveClockBy,
+          onMoveDate = viewModel::moveDateBy,
           onTransformPhoto = viewModel::transformPhoto,
           onBrushStart = viewModel::startBrushStroke,
           onBrushMove = viewModel::paintBrushAt,
           onBrushEnd = viewModel::finishBrushStroke,
+          onToggleSafeGuide = viewModel::toggleSafeGuide,
           onCycleMode = {
             when (state.brushMode) {
-              BrushMode.MOVE_CLOCK -> viewModel.setBrushMode(BrushMode.MOVE_PHOTO)
+              BrushMode.MOVE_CLOCK -> viewModel.setBrushMode(BrushMode.MOVE_DATE)
+              BrushMode.MOVE_DATE -> viewModel.setBrushMode(BrushMode.MOVE_PHOTO)
               BrushMode.MOVE_PHOTO -> viewModel.setBrushMode(BrushMode.MOVE_CLOCK)
               BrushMode.KEEP_SUBJECT, BrushMode.ERASE_SUBJECT -> viewModel.setBrushMode(BrushMode.MOVE_CLOCK)
             }
@@ -333,6 +338,7 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
             EditorTab.DATE -> DateControls(
               config = state.config,
               onUpdate = viewModel::updateConfig,
+              onResetDate = viewModel::resetDatePosition,
             )
             EditorTab.PRESETS -> PresetsControls(
               presets = state.presets,
@@ -446,10 +452,12 @@ private fun PreviewPhoneFrame(
   state: EditorUiState,
   dateTime: LocalDateTime,
   onMoveClock: (Float, Float) -> Unit,
+  onMoveDate: (Float, Float) -> Unit,
   onTransformPhoto: (Float, Float, Float) -> Unit,
   onBrushStart: () -> Unit,
   onBrushMove: (Float, Float) -> Unit,
   onBrushEnd: () -> Unit,
+  onToggleSafeGuide: () -> Unit,
   onCycleMode: () -> Unit,
 ) {
   val bg = state.backgroundBitmap ?: return
@@ -469,6 +477,12 @@ private fun PreviewPhoneFrame(
             detectDragGestures { change, dragAmount ->
               change.consume()
               onMoveClock(dragAmount.x / size.width.toFloat(), dragAmount.y / size.height.toFloat())
+            }
+          }
+          BrushMode.MOVE_DATE -> {
+            detectDragGestures { change, dragAmount ->
+              change.consume()
+              onMoveDate(dragAmount.x / size.width.toFloat(), dragAmount.y / size.height.toFloat())
             }
           }
           BrushMode.MOVE_PHOTO -> {
@@ -525,31 +539,101 @@ private fun PreviewPhoneFrame(
       }
     }
 
-    // Subtle Samsung One UI lock-icon safe-zone guide inside editor ONLY (never drawn on wallpaper!)
-    Column(
-      modifier = Modifier
-        .align(Alignment.TopCenter)
-        .padding(top = 6.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      // Punch-hole camera ring hint (Galaxy A35 top center)
+    // Subtle Samsung Galaxy A35 One UI safe-zone guides (Editor preview ONLY — never drawn on wallpaper!)
+    if (state.showSafeGuide) {
+      Column(
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .padding(top = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Box(
+          modifier = Modifier
+            .size(11.dp)
+            .clip(CircleShape)
+            .background(Color(0x88000000))
+            .border(0.8.dp, Color.White.copy(alpha = 0.30f), CircleShape),
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Icon(
+          imageVector = Icons.Rounded.Lock,
+          contentDescription = null,
+          tint = Color.White.copy(alpha = 0.42f),
+          modifier = Modifier.size(12.dp),
+        )
+      }
+
+      // Fingerprint + bottom shortcuts + contact-text zone hints (exact Galaxy A35 proportions)
       Box(
         modifier = Modifier
-          .size(11.dp)
-          .clip(CircleShape)
-          .background(Color(0x88000000))
-          .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape),
-      )
-      Spacer(modifier = Modifier.height(6.dp))
+          .align(Alignment.BottomCenter)
+          .fillMaxWidth()
+          .padding(horizontal = 12.dp, vertical = 12.dp),
+      ) {
+        Column(
+          modifier = Modifier.align(Alignment.BottomCenter),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          // Notification icons pill zone
+          Box(
+            modifier = Modifier
+              .width(58.dp)
+              .height(14.dp)
+              .clip(RoundedCornerShape(7.dp))
+              .border(0.8.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(7.dp)),
+          )
+          Spacer(modifier = Modifier.height(8.dp))
+          // In-display fingerprint sensor hint
+          Icon(
+            imageVector = Icons.Rounded.Fingerprint,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.28f),
+            modifier = Modifier.size(26.dp),
+          )
+          Spacer(modifier = Modifier.height(6.dp))
+          // Bottom left & right shortcut circles
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Box(
+              modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+            )
+            Box(
+              modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+            )
+          }
+        }
+      }
+    }
+
+    // Guide visibility toggle pill (bottom-left)
+    Surface(
+      modifier = Modifier
+        .align(Alignment.BottomStart)
+        .padding(10.dp)
+        .clickable { onToggleSafeGuide() },
+      color = if (state.showSafeGuide) Color(0xCC090B10) else Color(0x70090B10),
+      shape = RoundedCornerShape(12.dp),
+      border = BorderStroke(1.dp, if (state.showSafeGuide) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.14f)),
+    ) {
       Icon(
-        imageVector = Icons.Rounded.Lock,
-        contentDescription = null,
-        tint = Color.White.copy(alpha = 0.36f),
-        modifier = Modifier.size(12.dp),
+        imageVector = Icons.Rounded.GridOn,
+        contentDescription = "Khung canh A35",
+        tint = if (state.showSafeGuide) AccentIce else TextMuted,
+        modifier = Modifier
+          .padding(6.dp)
+          .size(13.dp),
       )
     }
 
-    // Tiny mode pill inside bottom-right corner of preview frame
+    // Mode pill (bottom-right): cycles Kéo giờ -> Kéo ngày -> Kéo ảnh
     Surface(
       modifier = Modifier
         .align(Alignment.BottomEnd)
@@ -567,6 +651,7 @@ private fun PreviewPhoneFrame(
         Icon(
           imageVector = when (currentMode) {
             BrushMode.MOVE_CLOCK -> Icons.Rounded.OpenWith
+            BrushMode.MOVE_DATE -> Icons.Rounded.CalendarMonth
             BrushMode.MOVE_PHOTO -> Icons.Rounded.PanTool
             BrushMode.KEEP_SUBJECT, BrushMode.ERASE_SUBJECT -> Icons.Rounded.Brush
           },
@@ -577,6 +662,7 @@ private fun PreviewPhoneFrame(
         Text(
           text = when (currentMode) {
             BrushMode.MOVE_CLOCK -> "Kéo giờ"
+            BrushMode.MOVE_DATE -> "Kéo ngày"
             BrushMode.MOVE_PHOTO -> "Kéo ảnh"
             BrushMode.KEEP_SUBJECT -> "Cọ giữ"
             BrushMode.ERASE_SUBJECT -> "Cọ xóa"
@@ -982,6 +1068,7 @@ private fun DepthControls(
 private fun DateControls(
   config: ClockConfig,
   onUpdate: ((ClockConfig) -> ClockConfig) -> Unit,
+  onResetDate: () -> Unit,
 ) {
   Column(
     modifier = Modifier
@@ -1005,13 +1092,25 @@ private fun DateControls(
       checked = config.dateBehindSubject,
       onCheckedChange = { checked -> onUpdate { it.copy(dateBehindSubject = checked) } },
     )
-    LabeledSlider(
-      label = "Vị trí ngày (né ổ khóa Samsung ≥ 9%)",
-      valueText = "${(config.dateYFraction * 100).toInt()}%",
-      value = config.dateYFraction,
-      range = 0.03f..0.32f,
-      onValueChange = { v -> onUpdate { it.copy(dateYFraction = v) } },
-    )
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Box(modifier = Modifier.weight(1f)) {
+        LabeledSlider(
+          label = "Vị trí ngày (hoặc chọn Kéo ngày để rê tay)",
+          valueText = "${(config.dateYFraction * 100).toInt()}%",
+          value = config.dateYFraction,
+          range = 0.03f..0.85f,
+          onValueChange = { v -> onUpdate { it.copy(dateYFraction = v) } },
+        )
+      }
+      TextButton(onClick = onResetDate, contentPadding = PaddingValues(horizontal = 6.dp)) {
+        Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = AccentIce, modifier = Modifier.size(16.dp))
+        Text("Giữa", color = AccentIce, fontSize = 11.sp)
+      }
+    }
     LabeledSlider(
       label = "Cỡ chữ ngày",
       valueText = "${(config.dateScale * 100).toInt()}%",
