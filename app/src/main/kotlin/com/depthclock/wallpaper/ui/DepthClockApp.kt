@@ -387,11 +387,10 @@ private fun TopBar(
         fontWeight = FontWeight.Bold,
       )
       Text(
-        text = "v${BuildConfig.VERSION_NAME} · Kéo giờ trên ảnh",
+        text = "v${BuildConfig.VERSION_NAME}",
         color = TextMuted,
-        fontSize = 10.sp,
+        fontSize = 11.sp,
         maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
       )
     }
     IconButton(onClick = onPickPhoto) {

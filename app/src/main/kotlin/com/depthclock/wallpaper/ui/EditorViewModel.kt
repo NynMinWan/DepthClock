@@ -308,30 +308,51 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
   fun importPhoto(uri: Uri) {
     viewModelScope.launch {
-      _uiState.update { it.copy(isSegmenting = true, statusMessage = "Đang xử lý ảnh...") }
+      _uiState.update { it.copy(isSegmenting = true, statusMessage = "Đang mở ảnh & tách chủ thể bằng AI...") }
       val app = getApplication<Application>()
       val result = runCatching {
-        withContext(Dispatchers.IO) {
-          val bg = WallpaperStorage.decodeAndCropFromUri(app, uri, 1080, 2340)
-          val cfg = _uiState.value.config
-          val skyMask = createSkyMaskBitmap(bg, cfg.maskThreshold, cfg.maskFeather)
-          val fg = WallpaperStorage.buildForegroundCutout(bg, skyMask, cfg.invertMask)
-          val frost = WallpaperStorage.buildFrostedBackdrop(bg)
-          Triple(bg, skyMask, Pair(fg, frost))
+        val bg = withContext(Dispatchers.IO) {
+          WallpaperStorage.decodeAndCropFromUri(app, uri, 1080, 2340)
         }
+        val cfg = _uiState.value.config.copy(dateBehindSubject = false)
+        // Prefer ML Kit Subject Segmentation first — handles both portraits (including night scenes!)
+        // and foreground objects cleanly. Fall back to Sky separation only when top looks like a bright sky.
+        val (mask, sourceLabel, message) = try {
+          val aiMask = SubjectSegmenterHelper.segmentForegroundMask(bg)
+          Triple(aiMask, "AI", "Đã tự tách chủ thể bằng AI! Có thể chỉnh thêm bằng Cọ tay.")
+        } catch (_: Exception) {
+          if (looksLikeDaytimeSkyTop(bg)) {
+            val skyMask = withContext(Dispatchers.Default) {
+              createSkyMaskBitmap(bg, cfg.maskThreshold, cfg.maskFeather)
+            }
+            Triple(skyMask, "SKY", "Đã tách vùng trời (Offline). Chạm Chiều sâu → Tự tách AI khi có mạng.")
+          } else {
+            val emptyMask = Bitmap.createBitmap(bg.width, bg.height, Bitmap.Config.ARGB_8888)
+            Triple(emptyMask, "MANUAL", "Ảnh tối/chân dung cần mạng để Tự tách AI lần đầu. Anh có thể thử lại hoặc dùng Cọ tay!")
+          }
+        }
+        val (fg, frost) = withContext(Dispatchers.Default) {
+          WallpaperStorage.buildForegroundCutout(bg, mask, cfg.invertMask) to
+            WallpaperStorage.buildFrostedBackdrop(bg)
+        }
+        Pair(Triple(bg, mask, sourceLabel), Triple(fg, frost, message))
       }
-      result.onSuccess { (bg, mask, derived) ->
+      result.onSuccess { (layers, derived) ->
         clearUndoStack()
         _uiState.update {
           it.copy(
             isSegmenting = false,
-            backgroundBitmap = bg,
-            maskBitmap = mask,
+            backgroundBitmap = layers.first,
+            maskBitmap = layers.second,
             foregroundCutout = derived.first,
             frostedBackdrop = derived.second,
-            config = it.config.copy(depthEnabled = true, lastMaskSource = "SKY"),
+            config = it.config.copy(
+              depthEnabled = true,
+              dateBehindSubject = false,
+              lastMaskSource = layers.third,
+            ),
             renderRevision = it.renderRevision + 1,
-            statusMessage = "Đã tách sơ bộ vùng trời. Có thể thử Tự tách AI hoặc Cọ tay!",
+            statusMessage = derived.third,
           )
         }
       }.onFailure { err ->
@@ -340,6 +361,29 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
       }
     }
+  }
+
+  private fun looksLikeDaytimeSkyTop(bitmap: Bitmap): Boolean {
+    val w = bitmap.width
+    val h = bitmap.height
+    val rows = (h * 0.08f).toInt().coerceAtLeast(4)
+    val stepX = (w / 32).coerceAtLeast(1)
+    val stepY = (rows / 6).coerceAtLeast(1)
+    var brightCount = 0
+    var totalCount = 0
+    var y = 0
+    while (y < rows) {
+      var x = 0
+      while (x < w) {
+        val c = bitmap.getPixel(x, y)
+        val lum = 0.299 * ((c ushr 16) and 0xFF) + 0.587 * ((c ushr 8) and 0xFF) + 0.114 * (c and 0xFF)
+        if (lum >= 115.0) brightCount++
+        totalCount++
+        x += stepX
+      }
+      y += stepY
+    }
+    return totalCount > 0 && (brightCount.toFloat() / totalCount.toFloat()) >= 0.60f
   }
 
   fun runSkySegmentation() {

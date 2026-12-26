@@ -352,7 +352,7 @@ object DepthClockRenderer {
 
     // Add perfectly round frosted dots for ':'
     val colonXScaled = (colonCenterX - rawBounds.left) * finalScaleX + pad
-    val rDot = (width * 0.025f * (config.clockSizeFraction / 0.44f)).coerceIn(8f, width * 0.038f)
+    val rDot = (width * 0.022f * (config.clockSizeFraction / 0.42f)).coerceIn(3.5f, width * 0.036f)
     val centerYScaled = pad + scaledH * 0.5f
     val dotSpread = scaledH * 0.165f
     clockPath.addCircle(colonXScaled, centerYScaled - dotSpread, rDot, Path.Direction.CW)
@@ -369,27 +369,28 @@ object DepthClockRenderer {
 
     when (config.clockStyle) {
       ClockStyle.LIQUID_GLASS -> {
-        // 1. Soft luminous outer white glow (exact airy halo from iOS 26 Liquid Glass!)
-        val glowBlur = (width * 0.018f).coerceAtLeast(8f)
+        // Scale ALL blurs & strokes strictly proportionally to canvas width so
+        // preview (~500px) and live wallpaper (1080px) look identical and airy!
+        val glowBlur = (width * 0.015f).coerceAtLeast(2.5f)
         val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
           style = Paint.Style.FILL
-          color = applyAlpha(Color.WHITE, 0.34f * alphaFactor * (0.4f + glass * 0.6f))
+          color = applyAlpha(Color.WHITE, 0.30f * alphaFactor * (0.4f + glass * 0.6f))
           maskFilter = BlurMaskFilter(glowBlur, BlurMaskFilter.Blur.OUTER)
         }
         c.drawPath(clockPath, glowPaint)
 
-        // 2. Gentle ambient translucent frost inside the digits (bright top, airy middle so clouds bleed through!)
+        // Airy translucent frosted body (bright top/bottom, crystal-clear delicate center)
         val frostFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
           style = Paint.Style.FILL
-          val centerAlpha = ((0.24f + (1f - glass) * 0.48f) * alphaFactor).coerceIn(0.10f, 0.92f)
-          val topAlpha = ((0.62f + (1f - glass) * 0.25f) * alphaFactor).coerceIn(0.28f, 0.96f)
+          val centerAlpha = ((0.20f + (1f - glass) * 0.46f) * alphaFactor).coerceIn(0.08f, 0.88f)
+          val topAlpha = ((0.56f + (1f - glass) * 0.25f) * alphaFactor).coerceIn(0.24f, 0.94f)
           shader = LinearGradient(
             0f, pBounds.top, 0f, pBounds.bottom,
             intArrayOf(
               applyAlpha(baseColor, topAlpha),
               applyAlpha(baseColor, centerAlpha),
-              applyAlpha(baseColor, centerAlpha * 0.92f),
-              applyAlpha(baseColor, topAlpha * 0.95f),
+              applyAlpha(baseColor, centerAlpha * 0.90f),
+              applyAlpha(baseColor, topAlpha * 0.92f),
             ),
             floatArrayOf(0f, 0.32f, 0.72f, 1f),
             Shader.TileMode.CLAMP,
@@ -397,33 +398,32 @@ object DepthClockRenderer {
         }
         c.drawPath(clockPath, frostFill)
 
-        // 3. Soft inner-bevel luminous white rim clipped STRICTLY inside the digit shape!
-        // This creates the exact smooth glowing glass tube edge — NO harsh dark wireframe!
-        val rimThickness = (width * 0.022f).coerceAtLeast(10f)
-        val rimBlur = (width * 0.014f).coerceAtLeast(6f)
+        // Soft inner-bevel luminous white rim clipped strictly inside digit shape
+        val rimThickness = (width * 0.0115f).coerceAtLeast(2.5f)
+        val rimBlur = (width * 0.0085f).coerceAtLeast(1.8f)
         c.save()
         c.clipPath(clockPath)
         val innerGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
           style = Paint.Style.STROKE
-          strokeWidth = rimThickness * (0.65f + glass * 0.55f)
+          strokeWidth = rimThickness * (0.65f + glass * 0.50f)
           strokeJoin = Paint.Join.ROUND
           strokeCap = Paint.Cap.ROUND
-          color = applyAlpha(Color.WHITE, 0.92f * alphaFactor)
+          color = applyAlpha(Color.WHITE, 0.88f * alphaFactor)
           maskFilter = BlurMaskFilter(rimBlur, BlurMaskFilter.Blur.NORMAL)
         }
         c.drawPath(clockPath, innerGlow)
 
-        // Secondary sharp specular lip on inner edge for glossy liquid glass finish
+        // Delicate glossy specular lip on inner edge
         val specularLip = Paint(Paint.ANTI_ALIAS_FLAG).apply {
           style = Paint.Style.STROKE
-          strokeWidth = (width * 0.0065f).coerceAtLeast(2.8f)
+          strokeWidth = (width * 0.0038f).coerceAtLeast(1.2f)
           strokeJoin = Paint.Join.ROUND
           shader = LinearGradient(
             pBounds.left, pBounds.top, pBounds.right, pBounds.bottom,
             intArrayOf(
-              applyAlpha(Color.WHITE, 0.98f * alphaFactor),
-              applyAlpha(baseColor, 0.55f * alphaFactor),
-              applyAlpha(Color.WHITE, 0.92f * alphaFactor),
+              applyAlpha(Color.WHITE, 0.96f * alphaFactor),
+              applyAlpha(baseColor, 0.48f * alphaFactor),
+              applyAlpha(Color.WHITE, 0.90f * alphaFactor),
             ),
             floatArrayOf(0f, 0.5f, 1f),
             Shader.TileMode.CLAMP,
@@ -432,11 +432,11 @@ object DepthClockRenderer {
         c.drawPath(clockPath, specularLip)
         c.restore()
 
-        // 4. Tiny ultra-soft outer hairline just to keep silhouettes crisp on near-white clouds
+        // Hairline outer edge for crisp legibility on bright clouds
         val edgeCrisp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
           style = Paint.Style.STROKE
-          strokeWidth = (width * 0.0018f).coerceAtLeast(1.0f)
-          color = applyAlpha(Color.WHITE, 0.65f * alphaFactor)
+          strokeWidth = (width * 0.0014f).coerceAtLeast(0.75f)
+          color = applyAlpha(Color.WHITE, 0.62f * alphaFactor)
         }
         c.drawPath(clockPath, edgeCrisp)
       }
