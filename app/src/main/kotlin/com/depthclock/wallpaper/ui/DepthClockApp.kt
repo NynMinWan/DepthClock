@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
@@ -90,6 +91,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -297,11 +299,12 @@ fun DepthClockApp(viewModel: EditorViewModel = viewModel()) {
           }
         }
 
-        // Scrollable controls body
+        // Scrollable controls body (clipped cleanly so scrolled switches never bleed above!)
         Box(
           modifier = Modifier
             .weight(1f)
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .clipToBounds(),
         ) {
           when (state.selectedTab) {
             EditorTab.CLOCK -> ClockControls(
@@ -506,7 +509,31 @@ private fun PreviewPhoneFrame(
       }
     }
 
-    // Tiny mode pill inside top-right corner of preview frame
+    // Subtle Samsung One UI lock-icon safe-zone guide inside editor ONLY (never drawn on wallpaper!)
+    Column(
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .padding(top = 6.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      // Punch-hole camera ring hint (Galaxy A35 top center)
+      Box(
+        modifier = Modifier
+          .size(11.dp)
+          .clip(CircleShape)
+          .background(Color(0x88000000))
+          .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+      )
+      Spacer(modifier = Modifier.height(6.dp))
+      Icon(
+        imageVector = Icons.Rounded.Lock,
+        contentDescription = null,
+        tint = Color.White.copy(alpha = 0.36f),
+        modifier = Modifier.size(12.dp),
+      )
+    }
+
+    // Tiny mode pill inside bottom-right corner of preview frame
     Surface(
       modifier = Modifier
         .align(Alignment.BottomEnd)
@@ -856,8 +883,8 @@ private fun DateControls(
     modifier = Modifier
       .fillMaxSize()
       .verticalScroll(rememberScrollState())
-      .padding(horizontal = 16.dp, vertical = 6.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+      .padding(horizontal = 16.dp, vertical = 2.dp),
+    verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
     SwitchRow(
       label = "Hiển thị ngày dương",
@@ -865,7 +892,7 @@ private fun DateControls(
       onCheckedChange = { checked -> onUpdate { it.copy(showDate = checked) } },
     )
     SwitchRow(
-      label = "Kèm lịch âm Việt Nam (vd: 6/2 năm Bính Ngọ)",
+      label = "Kèm lịch âm Việt Nam",
       checked = config.showLunarDate,
       onCheckedChange = { checked -> onUpdate { it.copy(showLunarDate = checked) } },
     )
@@ -875,7 +902,7 @@ private fun DateControls(
       onCheckedChange = { checked -> onUpdate { it.copy(dateBehindSubject = checked) } },
     )
     LabeledSlider(
-      label = "Vị trí ngày (cao / thấp)",
+      label = "Vị trí ngày (né ổ khóa Samsung ≥ 9%)",
       valueText = "${(config.dateYFraction * 100).toInt()}%",
       value = config.dateYFraction,
       range = 0.03f..0.32f,
@@ -885,7 +912,7 @@ private fun DateControls(
       label = "Cỡ chữ ngày",
       valueText = "${(config.dateScale * 100).toInt()}%",
       value = config.dateScale,
-      range = 0.75f..1.40f,
+      range = 0.70f..1.35f,
       onValueChange = { v -> onUpdate { it.copy(dateScale = v) } },
     )
   }
@@ -1007,7 +1034,9 @@ private fun SwitchRow(
   onCheckedChange: (Boolean) -> Unit,
 ) {
   Row(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier
+      .fillMaxWidth()
+      .height(34.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
@@ -1074,9 +1103,9 @@ private fun OneUiGuideDialog(onDismiss: () -> Unit) {
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("1. Bấm nút \"Áp dụng\" ở góc trên → chọn \"Đặt hình nền\" → chọn \"Màn hình khóa\" (hoặc Cả hai).", fontSize = 13.sp)
-        Text("2. Để không bị trùng 2 đồng hồ trên màn hình khóa Samsung (One UI): nhấn giữ màn hình khóa → chọn kiểu đồng hồ nhỏ nhất/kéo gọn lên góc, hoặc dùng Good Lock → LockStar để ẩn đồng hồ mặc định.", fontSize = 13.sp)
-        Text("3. Khi muốn đổi ảnh khác hoặc kéo lại vị trí giờ: mở DepthClock, chỉnh xong bấm \"Áp dụng\" là hình nền tự cập nhật.", fontSize = 13.sp)
-        Text("4. Mẹo tách đẹp: ảnh người/xe dùng \"Tự tách AI\"; ảnh tòa nhà/đường phố/núi dùng \"Tách trời (Offline)\" rồi lấy \"Cọ giữ / Cọ xóa\" tô lại viền nếu cần.", fontSize = 13.sp)
+        Text("2. Ẩn đồng hồ mặc định trên Samsung A35 (One UI) để không bị trùng 2 đồng hồ:\n   • Cách 1 (sạch nhất): mở Galaxy Store tải \"Good Lock\" → cài module \"LockStar\" → nhấn giữ màn hình khóa → bấm nút xóa/ẩn đồng hồ mặc định của Samsung.\n   • Cách 2 (không cài Good Lock): nhấn giữ màn hình khóa → chọn kiểu đồng hồ gọn/nhỏ nhất kéo xuống góc hoặc tắt bớt ngày âm mặc định trong Cài đặt → Màn hình khóa & AOD → Hiển thị lịch âm.", fontSize = 13.sp)
+        Text("3. Né biểu tượng ổ khóa trên A35: trong tab \"Ngày/Âm\", kéo \"Vị trí ngày\" khoảng 9–11% (dưới icon ổ khóa mờ trong khung xem trước).", fontSize = 13.sp)
+        Text("4. Mẹo tách đẹp: ảnh người/chân dung app đã tự chạy \"Tự tách AI (ML Kit)\"; ảnh tòa nhà/bầu trời dùng \"Tách trời (Offline)\" rồi lấy \"Cọ giữ / Cọ xóa\" tô lại viền nếu cần.", fontSize = 13.sp)
       }
     },
     confirmButton = {

@@ -379,36 +379,36 @@ object DepthClockRenderer {
         }
         c.drawPath(clockPath, glowPaint)
 
-        // Airy translucent frosted body (bright top/bottom, crystal-clear delicate center)
+        // Creamy luminous frosted glass body (stays rich & legible even on dark backgrounds)
         val frostFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
           style = Paint.Style.FILL
-          val centerAlpha = ((0.20f + (1f - glass) * 0.46f) * alphaFactor).coerceIn(0.08f, 0.88f)
-          val topAlpha = ((0.56f + (1f - glass) * 0.25f) * alphaFactor).coerceIn(0.24f, 0.94f)
+          val centerAlpha = ((0.36f + (1f - glass) * 0.44f) * alphaFactor).coerceIn(0.18f, 0.94f)
+          val topAlpha = ((0.78f + (1f - glass) * 0.18f) * alphaFactor).coerceIn(0.42f, 0.98f)
           shader = LinearGradient(
             0f, pBounds.top, 0f, pBounds.bottom,
             intArrayOf(
               applyAlpha(baseColor, topAlpha),
               applyAlpha(baseColor, centerAlpha),
-              applyAlpha(baseColor, centerAlpha * 0.90f),
-              applyAlpha(baseColor, topAlpha * 0.92f),
+              applyAlpha(baseColor, centerAlpha * 0.88f),
+              applyAlpha(baseColor, topAlpha * 0.94f),
             ),
-            floatArrayOf(0f, 0.32f, 0.72f, 1f),
+            floatArrayOf(0f, 0.30f, 0.72f, 1f),
             Shader.TileMode.CLAMP,
           )
         }
         c.drawPath(clockPath, frostFill)
 
         // Soft inner-bevel luminous white rim clipped strictly inside digit shape
-        val rimThickness = (width * 0.0115f).coerceAtLeast(2.5f)
-        val rimBlur = (width * 0.0085f).coerceAtLeast(1.8f)
+        val rimThickness = (width * 0.0155f).coerceAtLeast(3.2f)
+        val rimBlur = (width * 0.0105f).coerceAtLeast(2.2f)
         c.save()
         c.clipPath(clockPath)
         val innerGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
           style = Paint.Style.STROKE
-          strokeWidth = rimThickness * (0.65f + glass * 0.50f)
+          strokeWidth = rimThickness * (0.70f + glass * 0.45f)
           strokeJoin = Paint.Join.ROUND
           strokeCap = Paint.Cap.ROUND
-          color = applyAlpha(Color.WHITE, 0.88f * alphaFactor)
+          color = applyAlpha(Color.WHITE, 0.92f * alphaFactor)
           maskFilter = BlurMaskFilter(rimBlur, BlurMaskFilter.Blur.NORMAL)
         }
         c.drawPath(clockPath, innerGlow)
@@ -416,14 +416,14 @@ object DepthClockRenderer {
         // Delicate glossy specular lip on inner edge
         val specularLip = Paint(Paint.ANTI_ALIAS_FLAG).apply {
           style = Paint.Style.STROKE
-          strokeWidth = (width * 0.0038f).coerceAtLeast(1.2f)
+          strokeWidth = (width * 0.0042f).coerceAtLeast(1.4f)
           strokeJoin = Paint.Join.ROUND
           shader = LinearGradient(
             pBounds.left, pBounds.top, pBounds.right, pBounds.bottom,
             intArrayOf(
-              applyAlpha(Color.WHITE, 0.96f * alphaFactor),
-              applyAlpha(baseColor, 0.48f * alphaFactor),
-              applyAlpha(Color.WHITE, 0.90f * alphaFactor),
+              applyAlpha(Color.WHITE, 0.98f * alphaFactor),
+              applyAlpha(baseColor, 0.62f * alphaFactor),
+              applyAlpha(Color.WHITE, 0.94f * alphaFactor),
             ),
             floatArrayOf(0f, 0.5f, 1f),
             Shader.TileMode.CLAMP,
@@ -435,8 +435,8 @@ object DepthClockRenderer {
         // Hairline outer edge for crisp legibility on bright clouds
         val edgeCrisp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
           style = Paint.Style.STROKE
-          strokeWidth = (width * 0.0014f).coerceAtLeast(0.75f)
-          color = applyAlpha(Color.WHITE, 0.62f * alphaFactor)
+          strokeWidth = (width * 0.0016f).coerceAtLeast(0.85f)
+          color = applyAlpha(Color.WHITE, 0.72f * alphaFactor)
         }
         c.drawPath(clockPath, edgeCrisp)
       }
